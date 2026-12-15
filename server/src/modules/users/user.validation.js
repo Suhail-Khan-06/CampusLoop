@@ -15,11 +15,8 @@ const {
     PROFILE_UPDATE_FIELDS
 } = require("./user.constants");
 
-// Characters that are invisible or change how surrounding text is displayed:
-// C0 controls (incl. newline, tab, NUL), DEL, C1 controls, and Unicode
-// bidirectional marks/overrides/isolates (e.g. U+202E, which can make
-// "abc‮txt.exe" display as "abcexe.txt"). Rejected in names and contact.
-const UNSAFE_TEXT_PATTERN = /[\u0000-\u001F\u007F-\u009F‎‏‪-‮⁦-⁩]/;
+// Control and invisible formatting characters are rejected in names and contact.
+const { UNSAFE_TEXT_PATTERN } = require("../../utils/unsafeText");
 
 function validateDisplayName(raw) {
     if (raw === undefined || raw === null) return { error: "Display name is required." };

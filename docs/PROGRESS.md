@@ -12,7 +12,7 @@
 - Credentials kept in `server/.env`, which Git ignores.
 
 ### Milestone 1 — Application foundation
-**Status:** implemented and independently runtime-verified. Final Git commit and push still pending.
+**Status:** implemented, independently runtime-verified, committed and pushed.
 
 Delivered:
 - Project docs: `SPEC.md`, `PROGRESS.md`, `CODE0_LOG.md`.
@@ -40,12 +40,35 @@ Verification:
 
 Known open point: the cause of an earlier backend startup failure was not confirmed.
 
-## Pending
-All authentication and ride-sharing functionality is still to be built. Privacy, fare calculation and activity history are core P0 requirements, not optional extras.
+### Milestone 2 — Authentication
+**Status:** implemented and independently verified (see `CODE0_LOG.md`, Activity 3).
 
-- **Milestone 2 — Authentication:** user model, registration, login and logout, bcryptjs hashing, JWT in httpOnly cookies, auth middleware.
-- **Milestone 3 — Locations and ride model:** predefined locations, normalized custom locations and aliases, ride schema and validation, the IIIT Kottayam endpoint rule, UTC/IST handling.
-- **Milestone 4 — Ride operations:** create, search and match, browse, join, withdraw (including late withdrawal), organizer succession, automatic cancellation, transactions with `scheduleVersion`, and concurrency tests against an isolated replica-set test database.
-- **Milestone 5 — Privacy, fare and history (core P0):** member-only contact details and pickup instructions with time-limited access, fare shares, activity history, upcoming and past rides.
+Delivered:
+- `User` model and strict registration and profile validation, including control-character rejection.
+- `POST /api/auth/register`, `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/me`, `PATCH /api/users/me`.
+- bcryptjs (cost 10), with the 72-byte password limit enforced at registration **and** login.
+- HS256 JWT in an httpOnly, SameSite=Lax cookie (Secure in production), with a 24-hour expiry. The server refuses to start with a weak or missing `JWT_SECRET`.
+- Request guard (JSON-only, origin allowlist) and in-memory rate limiting for login and registration.
+- An isolated `MongoMemoryReplSet` test database for integration tests.
+
+Verification:
+- `npm --prefix server test`: **198 passed, 0 failed, 0 skipped** (run independently).
+- Manual checks against the real database: registration, `GET /api/auth/me`, and logout followed by `UNAUTHENTICATED`. Login and profile updates are covered by automated tests only.
+
+Known limitations: no server-side JWT revocation; rate-limit counts are per process.
+
+## Current
+
+### Milestone 3 + 4A — Locations, ride model, ride creation and discovery
+- Predefined and normalized custom locations with explicit aliases; `GET /api/locations`.
+- `Ride` model with derived organizer, occupancy and status.
+- Transactional `POST /api/rides` (`scheduleVersion` coordination, overlap check).
+- `GET /api/rides` search and 7-day browse, and `GET /api/rides/:id` with backend-enforced public/private views and fare shares.
+
+## Pending
+Privacy, fare calculation and activity history are core P0 requirements, not optional extras.
+
+- **Milestone 4B — Ride membership:** join, withdraw (including late withdrawal), organizer succession, automatic cancellation, with concurrency tests against the isolated replica-set test database.
+- **Milestone 5 — Privacy, fare and history (core P0):** complete activity history for membership changes, former-member access rules, and upcoming and past ride views. Member-only details, the 24-hour private window and fare shares are introduced in M4A.
 - **Milestone 6 — Frontend ride flows:** auth pages, ride search and creation, ride details, my rides, IST display, responsive layout.
 - **Milestone 7 — Submission readiness:** end-to-end checks, documentation and final review.

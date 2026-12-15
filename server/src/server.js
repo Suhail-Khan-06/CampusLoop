@@ -3,6 +3,7 @@ const { connectDatabase, disconnectDatabase } = require("./config/db");
 const { createApp } = require("./app");
 const { assertValidJwtSecret } = require("./modules/auth/auth.tokens");
 const { User } = require("./modules/users/user.model");
+const { Ride } = require("./modules/rides/ride.model");
 
 async function startServer() {
     try {
@@ -12,9 +13,11 @@ async function startServer() {
         await connectDatabase(env.mongodbUri);
         console.log("MongoDB connected successfully");
 
-        // Make sure the unique email index exists before accepting
-        // registrations; duplicate-email protection depends on it.
+        // Make sure indexes exist before accepting traffic: duplicate-email
+        // protection depends on the unique index; ride search and schedule
+        // checks depend on the ride indexes.
         await User.createIndexes();
+        await Ride.createIndexes();
     } catch (error) {
         console.error("Startup failed:", error.message);
         process.exit(1);

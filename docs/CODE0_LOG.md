@@ -52,3 +52,39 @@ Code0 reported 8/8 tests passing and a successful Vite build.
 - There are no client-side automated tests yet.
 - There is no isolated replica-set test database yet; it is planned for the ride-operation milestones.
 - Milestone 1 is not yet committed or pushed.
+
+## 3. Authentication and security (Milestone 2)
+
+**Who wrote what:** Code0 planned and generated the Milestone 2 code and tests. I did not write that code myself. My part was reviewing and correcting the plans, running the tests independently and checking the running application by hand. ChatGPT assisted me in reviewing the plan.
+
+**What Code0 implemented:**
+- **M2.1:** the Mongoose `User` model (display name, unique lowercase email, `passwordHash` with `select: false`, optional contact, `scheduleVersion`, timestamps) and pure registration validation with a field allowlist. When a user is converted to JSON or a plain object, the password hash and internal fields are removed. While running its own tests, Code0 found and fixed a `__proto__` key bug in the validator.
+- **M2.2:** `POST /api/auth/register`, `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/me`, `PATCH /api/users/me` and `requireAuth` middleware. Passwords are hashed with bcryptjs (cost 10). Sessions are HS256 JWTs with a 24-hour expiry, stored in an httpOnly, SameSite=Lax cookie. State-changing requests must be JSON from an allowed origin. Login and registration are rate-limited, and the server refuses to start with a missing or weak `JWT_SECRET`.
+- The user serializer was renamed `toOwnAccount` and documented as own-account only, so it will not be reused for other students' views.
+
+**Gap discovered by Code0:** when reviewing the M2.1 validator before reusing it, Code0 found that display names and contact details accepted control characters and invisible text-direction characters (for example newlines, NUL and U+202E). It proposed rejecting them, and the fix was included in the approved plan with unit tests.
+
+**Human review (with ChatGPT assistance):** reviewing the authentication plan, I required that the 72-byte UTF-8 password limit also be enforced at **login**, before bcrypt comparison. bcrypt only uses the first 72 bytes, so without this check a login with a registered 72-byte password plus extra characters would have been accepted. I also required:
+- a regression test for this
+- confirmation that the foundation tests still pass with the request guards
+- documentation that logout does not revoke an issued JWT
+- the own-account serializer to be kept separate from future ride-member views
+
+**Tests:**
+- **Regression test for passwords over 72 bytes:** it first shows that bcrypt alone would accept the longer password, then that the API rejects it with 401 and still accepts the exact password.
+- **Real uniqueness tests** against an isolated `MongoMemoryReplSet` (a throwaway local MongoDB replica set that never touches Atlas):
+  - The unique email index exists in the database.
+  - A direct duplicate insert fails with error 11000.
+  - Duplicate emails that differ only in case or spaces return 409.
+  - Five simultaneous registrations with the same email produce exactly one success and one stored user.
+
+**My independent verification:**
+- I ran the full suite myself: **198 passed, 0 failed, 0 skipped**.
+- I configured `JWT_SECRET` privately in `server/.env`.
+- Against the real application database, I manually checked that registration succeeded and that `GET /api/auth/me` returned my account. After logout, `GET /api/auth/me` returned `UNAUTHENTICATED`.
+- Login and profile updates were verified by the automated tests only, not by hand.
+
+**Known limitations:**
+- No server-side JWT revocation: logout clears the browser cookie, but a copied token stays valid until it expires (24 hours). A test documents this.
+- Rate-limit counts are kept in memory per process and reset on restart. Behind a production reverse proxy, `trust proxy` must be configured.
+- No password reset, social login or account deletion (out of scope for P0).

@@ -2,15 +2,16 @@
 //
 // Starts a throwaway single-node MongoDB *replica set* in memory (real mongod
 // binary, random local port, temporary data directory). A replica set is used
-// rather than a standalone server so that transactions behave as on Atlas,
-// which the ride milestones need.
+// rather than a standalone server so that transactions behave as on Atlas.
 //
 // Safety: this helper never reads MONGODB_URI and refuses to connect to
 // anything that is not on the local machine, so tests cannot touch Atlas.
 
 const mongoose = require("mongoose");
 const { MongoMemoryReplSet } = require("mongodb-memory-server");
-const { User } = require("../../src/modules/users/user.model");
+// Load every model so its indexes are built below.
+require("../../src/modules/users/user.model");
+require("../../src/modules/rides/ride.model");
 
 const LOCAL_URI = /^mongodb:\/\/(127\.0\.0\.1|localhost)(:\d+)?(,(127\.0\.0\.1|localhost)(:\d+)?)*\//;
 
@@ -28,15 +29,20 @@ async function startTestDatabase() {
     assertLocalUri(uri);
 
     await mongoose.connect(uri);
-    // Build indexes now (unique email) so uniqueness is enforced by the real
-    // database from the first test, not inferred from the schema.
-    await User.createIndexes();
+    // Build indexes now (e.g. unique email) so constraints are enforced by the
+    // real database from the first test, not inferred from the schema. This
+    // also creates the collections, so transactions never need to.
+    for (const model of Object.values(mongoose.models)) {
+        await model.createIndexes();
+    }
 
     return {
         uri,
         /** Removes documents but keeps collections and their indexes. */
         async clear() {
-            await User.deleteMany({});
+            for (const collection of Object.values(mongoose.connection.collections)) {
+                await collection.deleteMany({});
+            }
         },
         async stop() {
             await mongoose.disconnect();

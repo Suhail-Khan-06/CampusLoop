@@ -9,6 +9,8 @@ const { createAuthRateLimiters } = require("./middleware/rateLimit");
 const { createRequireAuth } = require("./modules/auth/requireAuth");
 const { createAuthRouter } = require("./modules/auth/auth.routes");
 const { createUsersRouter } = require("./modules/users/users.routes");
+const locationsRoutes = require("./modules/locations/locations.routes");
+const { createRidesRouter } = require("./modules/rides/ride.routes");
 
 /**
  * Builds the Express application without connecting to a database or
@@ -39,6 +41,8 @@ function createApp(options = {}) {
     app.use("/api/health", healthRoutes);
     app.use("/api/auth", createAuthRouter(config, { requireAuth, limiters }));
     app.use("/api/users", createUsersRouter({ requireAuth }));
+    app.use("/api/locations", locationsRoutes);
+    app.use("/api/rides", createRidesRouter({ requireAuth }));
 
     // Must come after every route.
     app.use(notFound);
