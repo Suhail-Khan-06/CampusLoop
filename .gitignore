@@ -1,0 +1,9 @@
+(
+echo node_modules/
+echo .env
+echo .env.*
+echo !.env.example
+echo dist/
+echo coverage/
+echo *.log
+)> .gitignore
