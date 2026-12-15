@@ -75,11 +75,18 @@ const userSchema = new mongoose.Schema(
 );
 
 /**
- * The public shape of a user, built from an allowlist so new internal fields
- * are never exposed by accident. Accepts a Mongoose document or plain object.
+ * OWN-ACCOUNT serializer: what a signed-in user sees about THEMSELVES
+ * (GET /api/auth/me, PATCH /api/users/me, register/login responses).
+ *
+ * It includes email and contact, so it must NOT be used to show one student
+ * to another (ride members, organizers, search results). Those views need
+ * their own, narrower serializer in the rides module.
+ *
+ * Built from an allowlist so new internal fields are never exposed by
+ * accident. Accepts a Mongoose document or a plain object.
  */
-function toPublicUser(user) {
-    const publicUser = {
+function toOwnAccount(user) {
+    const account = {
         id: String(user._id ?? user.id),
         displayName: user.displayName,
         email: user.email,
@@ -87,11 +94,11 @@ function toPublicUser(user) {
         updatedAt: user.updatedAt
     };
     if (user.contact) {
-        publicUser.contact = user.contact;
+        account.contact = user.contact;
     }
-    return publicUser;
+    return account;
 }
 
 const User = mongoose.model("User", userSchema);
 
-module.exports = { User, toPublicUser };
+module.exports = { User, toOwnAccount };

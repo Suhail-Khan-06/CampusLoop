@@ -16,6 +16,9 @@ const EMAIL_PATTERN = /^[^\s@]{1,64}@[^\s@.]+(\.[^\s@.]+)+$/;
 // The only fields a client may send when registering.
 const REGISTRATION_FIELDS = Object.freeze(["displayName", "email", "password", "contact"]);
 
+// The only fields a user may change on their own profile.
+const PROFILE_UPDATE_FIELDS = Object.freeze(["displayName", "contact"]);
+
 module.exports = {
     DISPLAY_NAME_MIN,
     DISPLAY_NAME_MAX,
@@ -24,5 +27,6 @@ module.exports = {
     PASSWORD_MIN_CHARS,
     PASSWORD_MAX_BYTES,
     EMAIL_PATTERN,
-    REGISTRATION_FIELDS
+    REGISTRATION_FIELDS,
+    PROFILE_UPDATE_FIELDS
 };

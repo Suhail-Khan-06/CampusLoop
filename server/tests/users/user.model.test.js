@@ -5,7 +5,7 @@ const { test, describe } = require("node:test");
 const assert = require("node:assert/strict");
 const mongoose = require("mongoose");
 
-const { User, toPublicUser } = require("../../src/modules/users/user.model");
+const { User, toOwnAccount } = require("../../src/modules/users/user.model");
 
 function buildUser(overrides = {}) {
     return new User({
@@ -118,7 +118,7 @@ describe("public representation", () => {
         ["toJSON()", () => user.toJSON()],
         ["toObject()", () => user.toObject()],
         ["JSON.stringify()", () => JSON.parse(JSON.stringify(user))],
-        ["toPublicUser()", () => toPublicUser(user)]
+        ["toOwnAccount()", () => toOwnAccount(user)]
     ]) {
         test(`${name} hides internal fields of a newly created document`, () => {
             const output = serialise();
@@ -133,14 +133,14 @@ describe("public representation", () => {
         });
     }
 
-    test("toPublicUser() returns only allowlisted keys", () => {
+    test("toOwnAccount() returns only allowlisted keys", () => {
         assert.deepEqual(
-            Object.keys(toPublicUser(user)).sort(),
+            Object.keys(toOwnAccount(user)).sort(),
             ["contact", "createdAt", "displayName", "email", "id", "updatedAt"]
         );
     });
 
-    test("toPublicUser() omits contact when not set", () => {
-        assert.equal("contact" in toPublicUser(buildUser()), false);
+    test("toOwnAccount() omits contact when not set", () => {
+        assert.equal("contact" in toOwnAccount(buildUser()), false);
     });
 });

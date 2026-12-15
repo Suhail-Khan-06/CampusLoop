@@ -4,7 +4,10 @@ const assert = require("node:assert/strict");
 
 const {
     validateRegistrationInput,
-    assertValidRegistrationInput
+    assertValidRegistrationInput,
+    validateProfileUpdateInput,
+    assertValidProfileUpdateInput,
+    exceedsPasswordByteLimit
 } = require("../../src/modules/users/user.validation");
 const HttpError = require("../../src/utils/HttpError");
 
@@ -237,6 +240,111 @@ describe("assertValidRegistrationInput", () => {
                 assert.equal(error.details.fields.passwordHash, "Unknown field.");
                 return true;
             }
+        );
+    });
+});
+
+describe("control and invisible formatting characters (M2 hardening)", () => {
+    const unsafe = [
+        ["newline", "Asha\nNair"],
+        ["tab", "Asha\tNair"],
+        ["NUL", "Asha\u0000Nair"],
+        ["DEL", "Asha\u007FNair"],
+        ["C1 control", "Asha\u0085Nair"],
+        ["right-to-left override", "Asha‮Nair"],
+        ["right-to-left mark", "Asha‏Nair"],
+        ["bidi isolate", "Asha⁦Nair"]
+    ];
+
+    for (const [label, text] of unsafe) {
+        test(`display name rejects ${label}`, () => {
+            assert.match(errorsFor(validInput({ displayName: text })).displayName, /control or invisible/);
+        });
+        test(`contact rejects ${label}`, () => {
+            assert.match(errorsFor(validInput({ contact: text })).contact, /control or invisible/);
+        });
+    }
+
+    test("ordinary Unicode names and punctuation are still accepted", () => {
+        for (const displayName of ["Ásha Nāir", "അശ നായർ", "O'Brien-Smith", "李 明", "Asha 😀"]) {
+            assert.equal(valueFor(validInput({ displayName })).displayName, displayName);
+        }
+        assert.equal(valueFor(validInput({ contact: "+91 98765-43210 (WhatsApp)" })).contact, "+91 98765-43210 (WhatsApp)");
+    });
+
+    test("passwords are not subject to this rule", () => {
+        assert.equal(valueFor(validInput({ password: "tab\there!!" })).password, "tab\there!!");
+    });
+});
+
+describe("exceedsPasswordByteLimit", () => {
+    test("is false at 72 bytes and true at 73", () => {
+        assert.equal(exceedsPasswordByteLimit("a".repeat(72)), false);
+        assert.equal(exceedsPasswordByteLimit("a".repeat(73)), true);
+        assert.equal(exceedsPasswordByteLimit("€".repeat(25)), true);
+    });
+});
+
+describe("validateProfileUpdateInput", () => {
+    function profileErrors(input) {
+        const result = validateProfileUpdateInput(input);
+        assert.equal(result.ok, false);
+        return result.errors;
+    }
+
+    function profileValue(input) {
+        const result = validateProfileUpdateInput(input);
+        assert.equal(result.ok, true, JSON.stringify(result.errors));
+        return result.value;
+    }
+
+    test("accepts and trims displayName and contact", () => {
+        assert.deepEqual(profileValue({ displayName: "  New Name ", contact: " 123 " }), {
+            set: { displayName: "New Name", contact: "123" },
+            unset: []
+        });
+    });
+
+    test("accepts a single field", () => {
+        assert.deepEqual(profileValue({ displayName: "Only Name" }), { set: { displayName: "Only Name" }, unset: [] });
+    });
+
+    test("null or blank contact means remove it", () => {
+        for (const contact of [null, "", "  "]) {
+            assert.deepEqual(profileValue({ contact }), { set: {}, unset: ["contact"] });
+        }
+    });
+
+    test("requires at least one field", () => {
+        assert.ok(profileErrors({}).body);
+    });
+
+    test("displayName cannot be removed or emptied", () => {
+        assert.ok(profileErrors({ displayName: null }).displayName);
+        assert.ok(profileErrors({ displayName: "   " }).displayName);
+    });
+
+    for (const field of ["email", "password", "passwordHash", "scheduleVersion", "_id", "id", "createdAt", "updatedAt", "role"]) {
+        test(`rejects ${field}`, () => {
+            assert.equal(profileErrors({ displayName: "Valid Name", [field]: "x" })[field], "Unknown field.");
+        });
+    }
+
+    test("rejects a __proto__ key as an ordinary unknown field", () => {
+        const errors = profileErrors(JSON.parse('{"displayName":"Valid Name","__proto__":{"x":1}}'));
+        assert.ok(Object.hasOwn(errors, "__proto__"));
+    });
+
+    test("rejects non-object bodies", () => {
+        for (const body of [null, [], "x", 1]) {
+            assert.ok(profileErrors(body).body);
+        }
+    });
+
+    test("assertValidProfileUpdateInput throws 400 VALIDATION_ERROR", () => {
+        assert.throws(
+            () => assertValidProfileUpdateInput({ email: "a@b.co" }),
+            (error) => error instanceof HttpError && error.statusCode === 400 && error.code === "VALIDATION_ERROR"
         );
     });
 });
