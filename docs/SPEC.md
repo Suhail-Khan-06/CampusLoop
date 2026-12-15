@@ -42,11 +42,80 @@ Current scope: **campus ride sharing only**. Marketplace and MessCount are defer
 25. Responsive React frontend.
 26. Automated unit, integration and genuine concurrency tests.
 
-## P1 (only after the core is submission-ready)
-- Live saved-search ride alerts.
-- Ride editing while the organizer is the only member.
-- Announcements.
-- Additional history views.
+## Detailed rules
+
+### Authentication
+- Open registration with email, display name and password.
+- No real institutional identity verification.
+- Emails are normalized to lowercase and must be unique.
+- Passwords are hashed with bcryptjs at cost factor 10. Minimum length is 8, and bcrypt's 72-byte input limit is enforced, so longer input is rejected rather than silently truncated.
+- JWT with a 24-hour expiry, sent in an httpOnly cookie with `SameSite=Lax` and `Secure` in production.
+- Failed login returns one generic invalid-credentials error, without revealing whether the email exists.
+- Contact information is optional.
+- Logout clears the cookie. No server-side token revocation in P0.
+- No password reset in P0.
+
+### Locations
+- Predefined: IIIT Kottayam, Pala, Kottayam Town, Kottayam Railway Station, Ettumanoor Railway Station, Kochi, Cochin International Airport, Ernakulam Junction, Other.
+- Custom locations are normalized by trimming, collapsing whitespace and normalizing case.
+- Explicit aliases are supported. Kochi city and Cochin International Airport are distinct locations.
+- No fuzzy matching.
+- Origin and destination must differ, and one of them must be IIIT Kottayam.
+
+### Ride creation
+- Departure between 15 minutes and 60 days in the future.
+- Journey duration between 15 minutes and 8 hours.
+- The server calculates arrival time (departure + duration).
+- Capacity is 2–6 students including the organizer, excluding the driver.
+- Pickup instructions: 5–300 characters, private.
+- Public notes: at most 300 characters.
+- Optional estimated total fare: an integer number of rupees, 1–20,000.
+- Timestamps are stored in UTC, and times are interpreted and displayed explicitly in IST.
+
+### Search
+- Matches on normalized origin and destination.
+- Preferred departure time with a flexibility of 30, 60, 120 or 240 minutes (default 60). Window boundaries are inclusive.
+- Results are sorted by absolute time difference, then earlier departure, then ID.
+- Cancelled, departed and full rides are excluded from available matches.
+- Results flag rides that conflict with the user's schedule and rides the user already belongs to.
+- Browse view: upcoming rides for the next seven days.
+
+### Concurrency
+- Prevent duplicate membership, overbooking and overlapping travel periods.
+- Two travel periods overlap when `existingDeparture < newArrival AND existingArrival > newDeparture`. Periods that only touch at their endpoints do not conflict.
+- Conflict checks include departed rides whose estimated arrival is still in the future.
+- Create and join use real MongoDB transactions.
+- Inside the transaction, the user's `scheduleVersion` is updated first, so concurrent additions to the same user's schedule are serialized.
+- All queries in the transaction use the same session.
+- Rides are updated conditionally, so capacity, membership, status and departure restrictions are enforced atomically.
+- Genuine parallel operations are tested against an isolated replica-set database.
+
+### Withdrawal and organizer succession
+- Every withdrawal requires a reason.
+- Withdrawal is allowed only before departure. Within 60 minutes of departure it is classified as late, with a warning.
+- The seat is released atomically.
+- The organizer is the first member of the ordered membership array. When they leave, the earliest remaining member is promoted automatically.
+- When the final member leaves, the ride is cancelled atomically.
+- Activity history is preserved.
+- Not in P0: removing other members, penalties, refunds, organizer-controlled cancellation while other members remain, and ride editing.
+
+### Privacy and status
+- Public ride information excludes contact details, pickup instructions, member lists and activity history.
+- Private information is available only to current members, until estimated arrival plus 24 hours.
+- Former members lose private access immediately.
+- Stored status: `active` / `cancelled`. Derived status: `open` / `full` / `departed`.
+- Past rides are read-only, and ride history is preserved.
+- The app never claims a journey was completed, because actual travel cannot be verified.
+
+### Fare
+- Optional estimated total fare.
+- Approximate equal shares are calculated automatically, rounded up to the nearest rupee, and recalculated as membership changes.
+- No payments and no guaranteed fare obligations.
+
+## Scope control
+- **P1 (optional, only after the core is submission-ready):** saved-search ride alerts, ride editing while the organizer is the only member, announcements, additional history views.
+- Saved-search alerts are live matches shown in the app. They are not push notifications or background notification jobs.
+- **Not in P0:** marketplace, MessCount, GPS tracking, payments, chat.
 
 ## Architecture
 - Modular monolith in JavaScript.

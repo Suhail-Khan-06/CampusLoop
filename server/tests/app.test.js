@@ -46,6 +46,36 @@ describe("createApp()", () => {
         const res = await request(app).get("/api/health");
         assert.equal(res.headers["x-powered-by"], undefined);
     });
+
+    test("oversized JSON bodies return 413 PAYLOAD_TOO_LARGE", async () => {
+    const res = await request(app)
+        .post("/api/health")
+        .send({ data: "a".repeat(101 * 1024) });
+
+    assert.equal(res.status, 413);
+    assert.deepEqual(res.body, {
+        error: {
+            code: "PAYLOAD_TOO_LARGE",
+            message: "Request body is too large."
+        }
+    });
+});
+
+test("artificial error routes are not exposed", async () => {
+    const routes = [
+        "/http-error",
+        "/http-error-details",
+        "/crash",
+        "/async-crash"
+    ];
+
+    for (const route of routes) {
+        const res = await request(app).get(route);
+
+        assert.equal(res.status, 404);
+        assert.equal(res.body.error.code, "NOT_FOUND");
+    }
+});
 });
 
 // The error handler is tested on a throwaway app built here, so the real
