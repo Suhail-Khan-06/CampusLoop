@@ -1,36 +1,194 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useLocation } from "react-router";
 import { useAuth } from "../auth/AuthContext.jsx";
 import { FormField } from "../components/FormField.jsx";
 import { Notice } from "../components/States.jsx";
 import { useSubmitGuard } from "../hooks/useSubmitGuard.js";
+import { auth } from "../lib/endpoints.js";
 import { isAbortError } from "../lib/api.js";
-import { LIMITS, validateRegistration } from "../lib/validation.js";
+import { LIMITS } from "../lib/validation.js";
+import {
+    INSTITUTIONAL_DOMAIN,
+    OTP_LENGTH,
+    formatCountdown,
+    registrationErrorStep,
+    secondsUntil,
+    validateInstitutionalEmail,
+    validateOtp,
+    validateRegistrationDetails
+} from "../lib/verification.js";
 
+const STEPS = ["email", "code", "details"];
+const STEP_TITLES = { email: "Verify your email", code: "Enter the code", details: "Finish your account" };
+
+// Re-renders once a second while countdowns are visible.
+function useNow(active) {
+    const [now, setNow] = useState(() => Date.now());
+    useEffect(() => {
+        if (!active) return undefined;
+        setNow(Date.now());
+        const timer = setInterval(() => setNow(Date.now()), 1000);
+        return () => clearInterval(timer);
+    }, [active]);
+    return now;
+}
+
+const EMPTY_DETAILS = { displayName: "", password: "", contact: "" };
+
+/**
+ * Registration in three steps: institutional email → one-time code → account
+ * details. The registration proof from step 2 lives only in this component's
+ * state (memory): it is never put in a URL, localStorage, sessionStorage or a
+ * cookie, and it is dropped when the user starts over or leaves the page.
+ */
 export default function RegisterPage() {
     const { register } = useAuth();
     const location = useLocation();
-    const [form, setForm] = useState({ displayName: "", email: "", password: "", contact: "" });
+    const [step, setStep] = useState("email");
+    const [emailInput, setEmailInput] = useState("");
+    const [email, setEmail] = useState(""); // the normalised address codes were sent to
+    const [challenge, setChallenge] = useState(null); // { expiresAt, resendAvailableAt }
+    const [code, setCode] = useState("");
+    const [proof, setProof] = useState(null); // { token, expiresAt } — memory only
+    const [details, setDetails] = useState(EMPTY_DETAILS);
     const [fieldErrors, setFieldErrors] = useState({});
     const [error, setError] = useState(null);
+    const [info, setInfo] = useState(null);
     const [busy, run] = useSubmitGuard();
+    const now = useNow(step !== "email");
 
-    const update = (field) => (event) => setForm((f) => ({ ...f, [field]: event.target.value }));
+    const resendIn = secondsUntil(challenge?.resendAvailableAt, now);
+    const codeExpiresIn = challenge?.expiresAt ? secondsUntil(challenge.expiresAt, now) : null;
+    const proofExpiresIn = proof ? secondsUntil(proof.expiresAt, now) : null;
+    const proofExpired = proof !== null && proofExpiresIn === 0;
 
-    async function handleSubmit(event) {
-        event.preventDefault();
-        const check = validateRegistration(form);
-        setFieldErrors(check.errors);
+    function clearMessages() {
+        setFieldErrors({});
         setError(null);
-        if (!check.ok) return;
+        setInfo(null);
+    }
+
+    /** Back to step 1, discarding the code, the proof and the password. */
+    function startOver(message = null) {
+        setStep("email");
+        setChallenge(null);
+        setCode("");
+        setProof(null);
+        setDetails((d) => ({ ...d, password: "" }));
+        setFieldErrors({});
+        setInfo(null);
+        setError(message);
+    }
+
+    function applyError(err, { onEmailStep = false } = {}) {
+        if (err.code === "VALIDATION_ERROR") {
+            const fields = err.fields ?? {};
+            if (fields.registrationProof) {
+                startOver(registrationErrorStep({ code: "REGISTRATION_PROOF_INVALID" }).message);
+                return;
+            }
+            setFieldErrors(fields);
+            setError(err.message);
+            return;
+        }
+        const outcome = registrationErrorStep(err);
+        if (outcome.step === "email" && !onEmailStep) {
+            startOver(outcome.message);
+            return;
+        }
+        if (outcome.clearProof) setProof(null);
+        if (outcome.step === "code") {
+            setStep("code");
+            // A code that can no longer be used is cleared so it is not resubmitted.
+            if (err.code !== "OTP_INVALID" || err.details?.attemptsRemaining === 0) setCode("");
+        }
+        if (outcome.retryAfterSeconds) {
+            const resendAvailableAt = new Date(Date.now() + outcome.retryAfterSeconds * 1000).toISOString();
+            setChallenge((c) => ({ expiresAt: c?.expiresAt ?? null, resendAvailableAt }));
+        }
+        setError(outcome.message);
+    }
+
+    async function sendCode(address) {
+        clearMessages();
         try {
-            await run(() => register(check.value));
+            const result = await run(() => auth.requestRegisterCode(address));
+            if (result?.skipped) return;
+            setEmail(address);
+            setChallenge({ expiresAt: result.expiresAt, resendAvailableAt: result.resendAvailableAt });
+            setCode("");
+            setProof(null);
+            setStep("code");
+            setInfo(`If ${address} can be registered, a ${OTP_LENGTH}-digit code is on its way. Check your inbox (and spam folder).`);
         } catch (err) {
             if (isAbortError(err)) return;
-            setFieldErrors(err.code === "EMAIL_TAKEN" ? { email: err.message } : (err.fields ?? {}));
-            setError(err.code === "EMAIL_TAKEN" ? null : err.message);
+            const cooldown = err.code === "OTP_RESEND_COOLDOWN" || err.code === "OTP_SEND_LIMIT";
+            if (cooldown && step === "email") {
+                // A code was already sent recently to this address: let the user enter it.
+                setEmail(address);
+                setStep("code");
+            }
+            applyError(err, { onEmailStep: step === "email" });
+            if (err.code === "VALIDATION_ERROR" && err.fields?.email) setStep("email");
         }
     }
+
+    function handleEmailSubmit(event) {
+        event.preventDefault();
+        const check = validateInstitutionalEmail(emailInput);
+        clearMessages();
+        if (!check.ok) {
+            setFieldErrors({ email: check.error });
+            return;
+        }
+        setEmailInput(check.email);
+        sendCode(check.email);
+    }
+
+    async function handleCodeSubmit(event) {
+        event.preventDefault();
+        const check = validateOtp(code);
+        clearMessages();
+        if (!check.ok) {
+            setFieldErrors({ code: check.error });
+            return;
+        }
+        try {
+            const result = await run(() => auth.verifyRegisterCode(email, check.code));
+            if (result?.skipped) return;
+            setProof({ token: result.registrationProof, expiresAt: result.proofExpiresAt });
+            setCode("");
+            setStep("details");
+            setInfo(`${email} is verified. Finish creating your account.`);
+        } catch (err) {
+            if (isAbortError(err)) return;
+            applyError(err);
+        }
+    }
+
+    async function handleDetailsSubmit(event) {
+        event.preventDefault();
+        clearMessages();
+        if (!proof || proofExpired) {
+            startOver(registrationErrorStep({ code: "REGISTRATION_PROOF_INVALID" }).message);
+            return;
+        }
+        const check = validateRegistrationDetails(details);
+        if (!check.ok) {
+            setFieldErrors(check.errors);
+            return;
+        }
+        try {
+            await run(() => register({ email, registrationProof: proof.token, ...check.value }));
+            // On success the session starts and GuestOnly redirects; the proof goes with this page.
+        } catch (err) {
+            if (isAbortError(err)) return;
+            applyError(err);
+        }
+    }
+
+    const updateDetails = (field) => (event) => setDetails((d) => ({ ...d, [field]: event.target.value }));
+    const stepNumber = STEPS.indexOf(step) + 1;
 
     return (
         <div className="auth-card">
@@ -40,36 +198,141 @@ export default function RegisterPage() {
             </div>
             <div className="card">
                 <h1 className="card-title">Create an account</h1>
-                <Notice tone="info">
-                    CampusLoop is for coordinating shared travel between students. Institutional identity verification is not
-                    implemented yet, so use your judgement when meeting co-travellers.
-                </Notice>
+                <p className="muted small" aria-live="polite">
+                    Step {stepNumber} of {STEPS.length}: {STEP_TITLES[step]}
+                </p>
                 {error && <Notice tone="error">{error}</Notice>}
-                <form onSubmit={handleSubmit} noValidate style={{ marginTop: "1rem" }}>
-                    <FormField id="reg-name" label="Display name" hint="Shown to other students." error={fieldErrors.displayName}>
-                        <input className="input" autoComplete="nickname" maxLength={LIMITS.displayNameMax} value={form.displayName} onChange={update("displayName")} />
-                    </FormField>
-                    <FormField id="reg-email" label="Email" hint="Used to sign in. Never shown to other students." error={fieldErrors.email}>
-                        <input className="input" type="email" autoComplete="email" value={form.email} onChange={update("email")} />
-                    </FormField>
-                    <FormField id="reg-password" label="Password" hint="At least 8 characters." error={fieldErrors.password}>
-                        <input className="input" type="password" autoComplete="new-password" value={form.password} onChange={update("password")} />
-                    </FormField>
-                    <FormField
-                        id="reg-contact"
-                        label="Contact details"
-                        optional
-                        hint="For example a phone number. Only members of rides you join can see it."
-                        error={fieldErrors.contact}
-                    >
-                        <input className="input" maxLength={LIMITS.contactMax} value={form.contact} onChange={update("contact")} />
-                    </FormField>
-                    <div className="form-actions">
-                        <button type="submit" className="btn btn-primary btn-block" disabled={busy}>
-                            {busy ? "Creating account…" : "Create account"}
-                        </button>
-                    </div>
-                </form>
+                {info && !error && <Notice tone="info">{info}</Notice>}
+
+                {step === "email" && (
+                    <form onSubmit={handleEmailSubmit} noValidate style={{ marginTop: "1rem" }}>
+                        <p className="muted small">
+                            CampusLoop is only for IIIT Kottayam students. We will email a {OTP_LENGTH}-digit code to your
+                            institutional address to confirm it is yours.
+                        </p>
+                        <FormField
+                            id="reg-email"
+                            label="Institutional email"
+                            hint={`Must end in @${INSTITUTIONAL_DOMAIN}. Used to sign in; never shown to other students.`}
+                            error={fieldErrors.email}
+                        >
+                            <input
+                                className="input"
+                                type="email"
+                                autoComplete="email"
+                                maxLength={LIMITS.emailMax}
+                                value={emailInput}
+                                onChange={(event) => setEmailInput(event.target.value)}
+                                disabled={busy}
+                            />
+                        </FormField>
+                        <div className="form-actions">
+                            <button type="submit" className="btn btn-primary btn-block" disabled={busy}>
+                                {busy ? "Sending code…" : "Send verification code"}
+                            </button>
+                        </div>
+                    </form>
+                )}
+
+                {step === "code" && (
+                    <form onSubmit={handleCodeSubmit} noValidate style={{ marginTop: "1rem" }}>
+                        <p className="muted small">
+                            Code sent to <strong>{email}</strong>.
+                            {codeExpiresIn !== null &&
+                                (codeExpiresIn > 0
+                                    ? ` It expires in ${formatCountdown(codeExpiresIn)}.`
+                                    : " This code has expired; request a new one.")}
+                        </p>
+                        <FormField id="reg-code" label="Verification code" hint={`The ${OTP_LENGTH} digits from the email.`} error={fieldErrors.code}>
+                            <input
+                                className="input"
+                                inputMode="numeric"
+                                autoComplete="one-time-code"
+                                maxLength={OTP_LENGTH + 2}
+                                value={code}
+                                onChange={(event) => setCode(event.target.value)}
+                                disabled={busy}
+                            />
+                        </FormField>
+                        <div className="form-actions">
+                            <button type="submit" className="btn btn-primary btn-block" disabled={busy}>
+                                {busy ? "Checking…" : "Verify code"}
+                            </button>
+                        </div>
+                        <div className="btn-row" style={{ marginTop: "0.75rem" }}>
+                            <button type="button" className="btn btn-sm" disabled={busy || resendIn > 0} onClick={() => sendCode(email)}>
+                                {resendIn > 0 ? `Resend code in ${formatCountdown(resendIn)}` : "Resend code"}
+                            </button>
+                            <button type="button" className="btn btn-sm btn-ghost" disabled={busy} onClick={() => startOver()}>
+                                Use a different email
+                            </button>
+                        </div>
+                    </form>
+                )}
+
+                {step === "details" && (
+                    <form onSubmit={handleDetailsSubmit} noValidate style={{ marginTop: "1rem" }}>
+                        <p className="muted small">
+                            Signing up as <strong>{email}</strong>.
+                            {proofExpiresIn !== null &&
+                                (proofExpired
+                                    ? " Your verification has expired; please verify your email again."
+                                    : ` Finish within ${formatCountdown(proofExpiresIn)}.`)}
+                        </p>
+                        <FormField id="reg-name" label="Display name" hint="Shown to other students." error={fieldErrors.displayName}>
+                            <input
+                                className="input"
+                                autoComplete="nickname"
+                                maxLength={LIMITS.displayNameMax}
+                                value={details.displayName}
+                                onChange={updateDetails("displayName")}
+                                disabled={busy}
+                            />
+                        </FormField>
+                        <FormField id="reg-password" label="Password" hint="At least 8 characters." error={fieldErrors.password}>
+                            <input
+                                className="input"
+                                type="password"
+                                autoComplete="new-password"
+                                value={details.password}
+                                onChange={updateDetails("password")}
+                                disabled={busy}
+                            />
+                        </FormField>
+                        <FormField
+                            id="reg-contact"
+                            label="Contact details"
+                            optional
+                            hint="For example a phone number. Only members of rides you join can see it."
+                            error={fieldErrors.contact}
+                        >
+                            <input
+                                className="input"
+                                maxLength={LIMITS.contactMax}
+                                value={details.contact}
+                                onChange={updateDetails("contact")}
+                                disabled={busy}
+                            />
+                        </FormField>
+                        <div className="form-actions">
+                            {proofExpired ? (
+                                <button type="button" className="btn btn-primary btn-block" onClick={() => startOver()}>
+                                    Verify email again
+                                </button>
+                            ) : (
+                                <button type="submit" className="btn btn-primary btn-block" disabled={busy}>
+                                    {busy ? "Creating account…" : "Create account"}
+                                </button>
+                            )}
+                        </div>
+                        <div className="btn-row" style={{ marginTop: "0.75rem" }}>
+                            <button type="button" className="btn btn-sm btn-ghost" disabled={busy} onClick={() => startOver()}>
+                                Start over with a different email
+                            </button>
+                        </div>
+                    </form>
+                )}
+
                 <p className="auth-switch">
                     Already have an account? <Link to="/login" state={location.state}>Sign in</Link>
                 </p>

@@ -84,6 +84,16 @@ export function AuthProvider({ children }) {
         [startSession]
     );
 
+    // Local demo mode only (the endpoint does not exist on a normal server).
+    const demoLogin = useCallback(
+        async (accountId) => {
+            const data = await auth.demoLogin(accountId);
+            startSession(data.user);
+            return data.user;
+        },
+        [startSession]
+    );
+
     /** Clears all local state first, then asks the server to clear the cookie. */
     const logout = useCallback(async () => {
         endSession(null);
@@ -113,8 +123,8 @@ export function AuthProvider({ children }) {
     const clearNotice = useCallback(() => setState((s) => ({ ...s, notice: null })), []);
 
     const value = useMemo(
-        () => ({ ...state, login, register, logout, updateUser, clearNotice }),
-        [state, login, register, logout, updateUser, clearNotice]
+        () => ({ ...state, login, register, demoLogin, logout, updateUser, clearNotice }),
+        [state, login, register, demoLogin, logout, updateUser, clearNotice]
     );
 
     return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
