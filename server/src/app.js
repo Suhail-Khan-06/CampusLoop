@@ -14,6 +14,7 @@ const { createRidesRouter } = require("./modules/rides/ride.routes");
 const { createMeRouter } = require("./modules/rides/me.routes");
 const { DEFAULT_MAIL_SEND_TIMEOUT_MS } = require("./modules/auth/auth.config");
 const { createUnavailableMailer } = require("./modules/auth/mailer");
+const { createDemoRouter } = require("./modules/auth/demo");
 
 /**
  * Builds the Express application without connecting to a database or
@@ -40,6 +41,11 @@ function createApp(options = {}) {
     };
     // Without a mailer, every send fails cleanly as EMAIL_UNAVAILABLE.
     config.mailer ??= createUnavailableMailer();
+    // Demo mode can never run in production (see modules/auth/demo.js).
+    if (config.demoMode === true && config.nodeEnv === "production") {
+        throw new Error("Demo mode cannot be enabled in production.");
+    }
+    config.demoMode = config.demoMode === true;
 
     const requireAuth = createRequireAuth(config);
     const limiters = createAuthRateLimiters(config.rateLimit);
@@ -53,6 +59,10 @@ function createApp(options = {}) {
 
     app.use("/api/health", healthRoutes);
     app.use("/api/auth", createAuthRouter(config, { requireAuth, limiters }));
+    if (config.demoMode) {
+        // Only exists in demo mode; otherwise POST /api/auth/demo-login is a 404.
+        app.use("/api/auth", createDemoRouter(config));
+    }
     app.use("/api/users", createUsersRouter({ requireAuth }));
     app.use("/api/locations", locationsRoutes);
     app.use("/api/rides", createRidesRouter({ requireAuth }));

@@ -4,6 +4,7 @@ const { requestRegistrationCode, verifyRegistrationCode, registerUser, authentic
 const { signSessionToken } = require("./auth.tokens");
 const { setSessionCookie, clearSessionCookie } = require("./auth.cookies");
 const { INSTITUTIONAL_DOMAIN, OTP } = require("./auth.config");
+const { DEMO_ACCOUNTS } = require("./demo");
 
 /**
  * /api/auth routes. The JWT only ever travels in the httpOnly cookie; it is
@@ -15,7 +16,7 @@ function createAuthRouter(config, { requireAuth, limiters }) {
 
     // Public settings the registration and login pages need.
     router.get("/options", (req, res) => {
-        res.json({
+        const options = {
             institutionalDomain: INSTITUTIONAL_DOMAIN,
             otp: {
                 length: OTP.length,
@@ -23,8 +24,12 @@ function createAuthRouter(config, { requireAuth, limiters }) {
                 resendCooldownSeconds: OTP.resendCooldownMs / 1000,
                 maxAttempts: OTP.maxAttempts
             },
-            demoMode: false
-        });
+            demoMode: config.demoMode === true
+        };
+        if (options.demoMode) {
+            options.demoAccounts = DEMO_ACCOUNTS.map(({ id, displayName }) => ({ id, displayName }));
+        }
+        res.json(options);
     });
 
     router.post("/register/request-code", limiters.requestCode, async (req, res) => {

@@ -6,6 +6,7 @@
   "scripts": {
     "start": "node src/server.js",
     "dev": "node --watch src/server.js",
+    "demo": "node src/demo.js",
     "test": "node --test \"tests/**/*.test.js\"",
     "verify:transaction": "node test-transaction.js"
   },

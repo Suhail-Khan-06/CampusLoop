@@ -9,7 +9,9 @@ export default defineConfig({
         port: 5173,
         proxy: {
             "/api": {
-                target: "http://localhost:5000",
+                // 127.0.0.1 (not "localhost") so it also reaches the demo server,
+                // which listens on IPv4 loopback only.
+                target: "http://127.0.0.1:5000",
                 changeOrigin: true
             }
         }
