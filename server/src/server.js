@@ -2,13 +2,24 @@ const env = require("./config/env");
 const { connectDatabase, disconnectDatabase } = require("./config/db");
 const { createApp } = require("./app");
 const { assertValidJwtSecret } = require("./modules/auth/auth.tokens");
+const { assertValidOtpSecret, parseSmtpConfig } = require("./modules/auth/auth.config");
+const { createSmtpMailer } = require("./modules/auth/mailer");
 const { User } = require("./modules/users/user.model");
 const { Ride } = require("./modules/rides/ride.model");
 
 async function startServer() {
+    let mailer;
     try {
-        // Fail before touching the database if sessions cannot be signed safely.
+        // Fail before touching the database if sessions cannot be signed safely,
+        // codes cannot be hashed safely, or email cannot be sent. Messages name
+        // the variables only, never their values.
         assertValidJwtSecret(env.jwtSecret);
+        assertValidOtpSecret(env.otpSecret, env.jwtSecret);
+        const smtp = parseSmtpConfig(env.smtp);
+        if (!smtp.ok) {
+            throw new Error(`Email (SMTP) configuration is invalid:\n  - ${smtp.problems.join("\n  - ")}`);
+        }
+        mailer = createSmtpMailer(smtp.config);
 
         await connectDatabase(env.mongodbUri);
         console.log("MongoDB connected successfully");
@@ -23,7 +34,7 @@ async function startServer() {
         process.exit(1);
     }
 
-    const app = createApp();
+    const app = createApp({ mailer });
     const server = app.listen(env.port, () => {
         console.log(`CampusLoop API running on port ${env.port}`);
     });

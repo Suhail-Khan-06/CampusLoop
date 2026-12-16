@@ -12,22 +12,34 @@ const { createUsersRouter } = require("./modules/users/users.routes");
 const locationsRoutes = require("./modules/locations/locations.routes");
 const { createRidesRouter } = require("./modules/rides/ride.routes");
 const { createMeRouter } = require("./modules/rides/me.routes");
+const { DEFAULT_MAIL_SEND_TIMEOUT_MS } = require("./modules/auth/auth.config");
+const { createUnavailableMailer } = require("./modules/auth/mailer");
 
 /**
  * Builds the Express application without connecting to a database or
  * listening on a port, so tests can use it directly.
  *
  * @param {object} [options] Overrides for configuration normally read from
- *   the environment: jwtSecret, clientOrigins, cookieSecure, rateLimit.
+ *   the environment: jwtSecret, otpSecret, clientOrigins, cookieSecure,
+ *   rateLimit, plus injected dependencies: mailer ({ sendMail }), clock
+ *   (() => Date) and mailSendTimeoutMs.
  */
 function createApp(options = {}) {
     const config = {
+        nodeEnv: env.nodeEnv,
         jwtSecret: env.jwtSecret,
+        otpSecret: env.otpSecret,
         clientOrigins: env.clientOrigins,
         cookieSecure: env.cookieSecure,
         rateLimit: {},
+        mailer: null,
+        clock: () => new Date(),
+        mailSendTimeoutMs: DEFAULT_MAIL_SEND_TIMEOUT_MS,
+        demoMode: false,
         ...options
     };
+    // Without a mailer, every send fails cleanly as EMAIL_UNAVAILABLE.
+    config.mailer ??= createUnavailableMailer();
 
     const requireAuth = createRequireAuth(config);
     const limiters = createAuthRateLimiters(config.rateLimit);

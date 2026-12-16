@@ -5,8 +5,13 @@ const DEFAULT_LIMITS = Object.freeze({
     // Failed logins per IP per 15 minutes (successful logins are not counted).
     login: { windowMs: 15 * 60 * 1000, limit: 10 },
     // Registration attempts per IP per hour.
-    register: { windowMs: 60 * 60 * 1000, limit: 10 }
+    register: { windowMs: 60 * 60 * 1000, limit: 10 },
+    // Verification-code emails requested per IP per 15 minutes.
+    requestCode: { windowMs: 15 * 60 * 1000, limit: 10 },
+    // Code verification attempts per IP per 15 minutes (all attempts count).
+    verifyCode: { windowMs: 15 * 60 * 1000, limit: 30 }
 });
+// Per-email limits are separate and stored in the database (emailChallenge).
 
 function buildLimiter({ windowMs, limit }, extra = {}) {
     return rateLimit({
@@ -30,7 +35,9 @@ function buildLimiter({ windowMs, limit }, extra = {}) {
 function createAuthRateLimiters(overrides = {}) {
     return {
         login: buildLimiter({ ...DEFAULT_LIMITS.login, ...overrides.login }, { skipSuccessfulRequests: true }),
-        register: buildLimiter({ ...DEFAULT_LIMITS.register, ...overrides.register })
+        register: buildLimiter({ ...DEFAULT_LIMITS.register, ...overrides.register }),
+        requestCode: buildLimiter({ ...DEFAULT_LIMITS.requestCode, ...overrides.requestCode }),
+        verifyCode: buildLimiter({ ...DEFAULT_LIMITS.verifyCode, ...overrides.verifyCode })
     };
 }
 
