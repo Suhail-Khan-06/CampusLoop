@@ -175,6 +175,31 @@ Known limitations:
 - React components are not covered by automated tests. Only the pure logic in `src/lib/` is tested, with Node's built-in runner.
 - `useLocations` caches the location list for the lifetime of the page.
 
+### Defects found in manual testing
+
+**BUG-003: searching on Explore blanked the whole app**
+- **Status:** fixed by Code-Zero. **Awaiting the developer's re-test**; not yet independently verified.
+- **Found by:** the developer, during browser testing with two student accounts.
+  - **Symptom:** `TypeError: Cannot read properties of undefined (reading 'windowStart')` in `Results` (`ExplorePage.jsx:107`).
+- **Root cause:** frontend state timing. The backend and `docs/API.md` were correct.
+  - The page decided "search or browse" from the URL immediately, but the stored results were only reset by an effect after the render.
+  - For one render after clicking Search, the previous browse response (no `criteria`) was read as a search response, and React unmounted the whole app.
+- **Fix:**
+  - Each stored result now carries the key of the request that produced it, and is shown only if that key matches the current request (`client/src/lib/explore.js`).
+  - Responses are checked against the documented shapes; an unexpected shape becomes an error with Retry instead of a crash.
+- **Also fixed:**
+  - Searches whose whole flexibility window is already past are rejected with a clear message.
+  - On desktop, the Menu button was visible next to the full navigation, because of a CSS specificity and ordering mistake. It is now hidden.
+- **Tests:**
+  - `client/src/lib/explore.test.js`: 14 tests, including 5 BUG-003 regression tests.
+  - `client/src/lib/validation.test.js`: 3 new tests on the search time window.
+- **Results:**
+  - `npm --prefix client test`: 79 passed, 0 failed.
+  - Client build: succeeded.
+  - `npm --prefix server test`: 385 passed, 0 failed.
+  - No backend changes.
+
 ## Pending
+- **Developer re-test of BUG-003** (original workflow: Student A offers a ride, Student B searches for it).
 - **Developer verification of Milestone 6:** manual two-browser check of the full ride workflow.
 - **Milestone 7 — Submission readiness:** end-to-end checks, documentation and final review.
