@@ -123,8 +123,9 @@ export default function RegisterPage() {
     async function sendCode(address) {
         clearMessages();
         try {
-            const result = await run(() => auth.requestRegisterCode(address));
-            if (result?.skipped) return;
+            const guarded = await run(() => auth.requestRegisterCode(address));
+            if (guarded?.skipped) return;
+            const result = guarded.value;
             setEmail(address);
             const receivedAt = Date.now();
             setChallenge({
@@ -169,8 +170,9 @@ export default function RegisterPage() {
             return;
         }
         try {
-            const result = await run(() => auth.verifyRegisterCode(email, check.code));
-            if (result?.skipped) return;
+            const guarded = await run(() => auth.verifyRegisterCode(email, check.code));
+            if (guarded?.skipped) return;
+            const result = guarded.value;
             setProof({ token: result.registrationProof, expiresAt: localDeadline(result.proofExpiresInSeconds, result.proofExpiresAt) });
             setCode("");
             setStep("details");
