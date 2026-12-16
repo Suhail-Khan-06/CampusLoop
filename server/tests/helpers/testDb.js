@@ -12,6 +12,7 @@ const { MongoMemoryReplSet } = require("mongodb-memory-server");
 // Load every model so its indexes are built below.
 require("../../src/modules/users/user.model");
 require("../../src/modules/rides/ride.model");
+require("../../src/modules/auth/emailChallenge.model");
 
 const LOCAL_URI = /^mongodb:\/\/(127\.0\.0\.1|localhost)(:\d+)?(,(127\.0\.0\.1|localhost)(:\d+)?)*\//;
 
