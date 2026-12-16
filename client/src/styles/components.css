@@ -563,7 +563,7 @@
 
 .private-panel {
     border-color: var(--color-primary);
-    background: linear-gradient(0deg, var(--color-surface), var(--color-surface)) padding-box;
+    border-width: 2px;
 }
 
 .private-label {
