@@ -208,7 +208,7 @@ describe("GET /api/rides/:id privacy", () => {
         assert.deepEqual(res.body.ride.fare, { estimatedTotal: 1000, perPerson: 1000, perPersonIfYouJoin: 500 });
 
         // Check the raw JSON, not just known keys.
-        for (const secret of ["canteen", "pickupInstructions", "98765", "contact", "@example.com", "members", "activity", asha.id]) {
+        for (const secret of ["canteen", "pickupInstructions", "98765", "contact", "@iiitkottayam.ac.in", "members", "activity", asha.id]) {
             assert.equal(res.text.includes(secret), false, `public response leaked ${secret}`);
         }
     });
@@ -224,7 +224,7 @@ describe("GET /api/rides/:id privacy", () => {
         assert.equal(priv.members[0].contact, "98765 43210");
         assert.equal(priv.activity[0].type, "created");
         assert.equal(priv.activity[0].user.displayName, "Asha Nair");
-        assert.doesNotMatch(res.text, /@example\.com/, "member view never includes emails");
+        assert.doesNotMatch(res.text, /@iiitkottayam\.ac\.in/, "member view never includes emails");
         assert.doesNotMatch(res.text, /passwordHash|scheduleVersion/);
         assert.equal(res.body.ride.fare.perPersonIfYouJoin, null);
     });

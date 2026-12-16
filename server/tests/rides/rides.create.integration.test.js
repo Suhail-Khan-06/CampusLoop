@@ -57,7 +57,7 @@ describe("POST /api/rides", () => {
         assert.equal(ride.private.members.length, 1);
         assert.equal(ride.private.members[0].isOrganizer, true);
         assert.equal(ride.private.activity[0].type, "created");
-        assert.doesNotMatch(res.text, /@example\.com/, "no emails in ride responses");
+        assert.doesNotMatch(res.text, /@iiitkottayam\.ac\.in/, "no emails in ride responses");
 
         const stored = await Ride.findById(ride.id).select("+pickupInstructions").lean();
         assert.equal(stored.departureTime.toISOString(), departure.toISOString());

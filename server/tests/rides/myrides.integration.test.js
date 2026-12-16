@@ -115,7 +115,7 @@ describe("GET /api/me/rides", () => {
             ["Other phone 98470 44444", "My phone 98470 33333"]
         );
         assert.deepEqual(ride.fare, { estimatedTotal: 200, perPerson: 100, perPersonIfYouJoin: null });
-        assert.ok(!JSON.stringify(up.body).includes("@example.com"), "no email addresses");
+        assert.ok(!JSON.stringify(up.body).includes("@iiitkottayam.ac.in"), "no email addresses");
 
         const past = await myRides(me, { view: "past" });
         const byId = Object.fromEntries(past.body.rides.map((r) => [r.id, r]));

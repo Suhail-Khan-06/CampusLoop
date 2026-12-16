@@ -1,18 +1,42 @@
 const express = require("express");
 const { toOwnAccount } = require("../users/user.model");
-const { registerUser, authenticate } = require("./auth.service");
+const { requestRegistrationCode, verifyRegistrationCode, registerUser, authenticate } = require("./auth.service");
 const { signSessionToken } = require("./auth.tokens");
 const { setSessionCookie, clearSessionCookie } = require("./auth.cookies");
+const { INSTITUTIONAL_DOMAIN, OTP } = require("./auth.config");
 
 /**
  * /api/auth routes. The JWT only ever travels in the httpOnly cookie; it is
- * never included in a response body.
+ * never included in a response body. Registration proofs travel only in
+ * POST bodies and responses, never in URLs.
  */
 function createAuthRouter(config, { requireAuth, limiters }) {
     const router = express.Router();
 
+    // Public settings the registration and login pages need.
+    router.get("/options", (req, res) => {
+        res.json({
+            institutionalDomain: INSTITUTIONAL_DOMAIN,
+            otp: {
+                length: OTP.length,
+                ttlSeconds: OTP.ttlMs / 1000,
+                resendCooldownSeconds: OTP.resendCooldownMs / 1000,
+                maxAttempts: OTP.maxAttempts
+            },
+            demoMode: false
+        });
+    });
+
+    router.post("/register/request-code", limiters.requestCode, async (req, res) => {
+        res.status(202).json(await requestRegistrationCode(req.body, config));
+    });
+
+    router.post("/register/verify-code", limiters.verifyCode, async (req, res) => {
+        res.status(200).json(await verifyRegistrationCode(req.body, config));
+    });
+
     router.post("/register", limiters.register, async (req, res) => {
-        const user = await registerUser(req.body);
+        const user = await registerUser(req.body, config);
         setSessionCookie(res, signSessionToken(user._id, config.jwtSecret), config);
         res.status(201).json({ user: toOwnAccount(user) });
     });

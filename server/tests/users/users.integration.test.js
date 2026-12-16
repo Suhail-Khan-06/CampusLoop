@@ -6,6 +6,7 @@ const request = require("supertest");
 const { startTestDatabase } = require("../helpers/testDb");
 const { createTestApp, getSessionToken, sessionCookieHeader } = require("../helpers/testApp");
 const { User } = require("../../src/modules/users/user.model");
+const { registerVerified } = require("../helpers/verifiedRegistration");
 
 let db;
 let app;
@@ -23,7 +24,7 @@ after(async () => {
 
 beforeEach(async () => {
     await db.clear();
-    const res = await request(app).post("/api/auth/register").send({
+    const res = await registerVerified(app, {
         displayName: "Asha Nair",
         email: "asha@iiitkottayam.ac.in",
         password: "correct horse battery",

@@ -25,9 +25,9 @@ function createTestApp(overrides = {}) {
         otpSecret: TEST_OTP_SECRET,
         clientOrigins: [TEST_ORIGIN],
         cookieSecure: false,
-        rateLimit: RELAXED_LIMITS,
         mailer,
-        ...overrides
+        ...overrides,
+        rateLimit: { ...RELAXED_LIMITS, ...overrides.rateLimit }
     });
     app.testMailer = mailer;
     return app;

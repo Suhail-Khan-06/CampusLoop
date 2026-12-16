@@ -4,6 +4,7 @@ const request = require("supertest");
 const { Ride } = require("../../src/modules/rides/ride.model");
 const { toIstIso } = require("../../src/modules/rides/ride.time");
 const { getSessionToken, sessionCookieHeader } = require("./testApp");
+const { registerVerified } = require("./verifiedRegistration");
 
 const MINUTE = 60 * 1000;
 const HOUR = 60 * MINUTE;
@@ -16,16 +17,19 @@ function inFuture(ms) {
 
 let counter = 0;
 
-/** Registers a student and returns { id, cookie, displayName, email }. */
+/**
+ * Registers a student through the real email-verification flow (fake mailer)
+ * and returns { id, cookie, displayName, email }.
+ */
 async function registerStudent(app, overrides = {}) {
     counter += 1;
     const body = {
         displayName: `Student ${counter}`,
-        email: `student${counter}-${Date.now()}@example.com`,
+        email: `student${counter}-${Date.now()}@iiitkottayam.ac.in`,
         password: "correct horse battery",
         ...overrides
     };
-    const res = await request(app).post("/api/auth/register").send(body);
+    const res = await registerVerified(app, body);
     assert.equal(res.status, 201, JSON.stringify(res.body));
     return {
         id: res.body.user.id,

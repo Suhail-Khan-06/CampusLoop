@@ -3,7 +3,19 @@ const { User } = require("../users/user.model");
 const { SESSION_COOKIE_NAME } = require("./auth.cookies");
 const { verifySessionToken } = require("./auth.tokens");
 
+const { isInstitutionalEmail } = require("./auth.config");
+
 const OBJECT_ID_PATTERN = /^[a-f0-9]{24}$/i;
+
+/**
+ * Only verified institutional accounts may use the API, so sessions issued to
+ * unverified or non-institutional accounts (including earlier ones) are
+ * refused. Demo accounts are accepted only while demo mode is running.
+ */
+function isAllowedAccount(user, config) {
+    if (user.isDemo) return config.demoMode === true;
+    return Boolean(user.emailVerifiedAt) && isInstitutionalEmail(user.email);
+}
 
 /**
  * Middleware factory: only lets requests through that carry a valid session
@@ -34,7 +46,7 @@ function createRequireAuth(config) {
         }
 
         const user = await User.findById(payload.sub);
-        if (!user) {
+        if (!user || !isAllowedAccount(user, config)) {
             throw new HttpError(401, "UNAUTHENTICATED", "Session is invalid or has expired.");
         }
 
@@ -43,4 +55,4 @@ function createRequireAuth(config) {
     };
 }
 
-module.exports = { createRequireAuth };
+module.exports = { createRequireAuth, isAllowedAccount };

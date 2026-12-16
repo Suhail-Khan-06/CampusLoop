@@ -185,5 +185,6 @@ module.exports = {
     validateProfileUpdateInput,
     assertValidProfileUpdateInput,
     normalizeEmail,
+    validateEmail,
     exceedsPasswordByteLimit
 };

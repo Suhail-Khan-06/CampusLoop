@@ -8,7 +8,7 @@ const {
 } = require("./user.constants");
 
 // Fields that must never leave the server.
-const INTERNAL_FIELDS = ["passwordHash", "scheduleVersion", "__v"];
+const INTERNAL_FIELDS = ["passwordHash", "scheduleVersion", "emailVerifiedAt", "isDemo", "__v"];
 
 function hideInternalFields(doc, ret) {
     for (const field of INTERNAL_FIELDS) {
@@ -54,6 +54,19 @@ const userSchema = new mongoose.Schema(
             type: String,
             trim: true,
             maxlength: CONTACT_MAX
+        },
+        // Set only when the account is created with a valid, single-use
+        // registration proof (institutional email ownership was verified).
+        // Accounts without it cannot sign in or use any protected route.
+        // Existing documents are never backfilled.
+        emailVerifiedAt: {
+            type: Date
+        },
+        // Fictional reviewer accounts that only exist in the isolated local demo
+        // mode. Rejected everywhere whenever demo mode is off.
+        isDemo: {
+            type: Boolean,
+            default: false
         },
         // Incremented inside ride transactions to serialise concurrent changes
         // to one user's schedule (see docs/SPEC.md, Concurrency).

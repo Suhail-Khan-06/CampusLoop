@@ -17,6 +17,7 @@ const {
     sessionCookieHeader
 } = require("../helpers/testApp");
 const { User } = require("../../src/modules/users/user.model");
+const { obtainRegistrationProof, registerVerified } = require("../helpers/verifiedRegistration");
 
 const validUser = Object.freeze({
     displayName: "Asha Nair",
@@ -40,7 +41,10 @@ beforeEach(async () => {
     await db.clear();
 });
 
-const register = (body, target = app) => request(target).post("/api/auth/register").send(body);
+// Registration now always goes through email verification (fake mailer).
+const register = (body, target = app) => registerVerified(target, body);
+// The raw endpoint, without obtaining a proof first.
+const rawRegister = (body, target = app) => request(target).post("/api/auth/register").send(body);
 const login = (body, target = app) => request(target).post("/api/auth/login").send(body);
 
 /** Response bodies must never contain a password hash, the word passwordHash, or the JWT. */
@@ -106,52 +110,59 @@ describe("POST /api/auth/register", () => {
     });
 
     test("invalid input returns 400 VALIDATION_ERROR with field details and creates nothing", async () => {
-        const res = await register({ displayName: "A", email: "nope", password: "short" });
+        const res = await rawRegister({ displayName: "A", email: "nope", password: "short" });
 
         assert.equal(res.status, 400);
         assert.equal(res.body.error.code, "VALIDATION_ERROR");
         assert.ok(res.body.error.details.fields.displayName);
         assert.ok(res.body.error.details.fields.email);
         assert.ok(res.body.error.details.fields.password);
+        assert.ok(res.body.error.details.fields.registrationProof, "a proof of email ownership is required");
         assert.equal(getSessionSetCookie(res), undefined);
         assert.equal(await User.countDocuments(), 0);
     });
 
     test("client-supplied internal fields are rejected", async () => {
-        const res = await register({ ...validUser, passwordHash: "$2b$10$fake", scheduleVersion: 99 });
+        const res = await register({ ...validUser, passwordHash: "$2b$10$fake", scheduleVersion: 99, emailVerifiedAt: "2020-01-01", isDemo: true });
 
         assert.equal(res.status, 400);
         assert.equal(res.body.error.details.fields.passwordHash, "Unknown field.");
         assert.equal(res.body.error.details.fields.scheduleVersion, "Unknown field.");
+        assert.equal(res.body.error.details.fields.emailVerifiedAt, "Unknown field.");
+        assert.equal(res.body.error.details.fields.isDemo, "Unknown field.");
         assert.equal(await User.countDocuments(), 0);
     });
 
     test("a duplicate email after normalisation returns 409 EMAIL_TAKEN", async () => {
-        assert.equal((await register({ ...validUser, email: "Asha@Example.com" })).status, 201);
+        // A proof is obtained, then an account for the same address appears
+        // (e.g. a concurrent registration that finished first).
+        const registrationProof = await obtainRegistrationProof(app, "  Asha@IIITKottayam.ac.in ");
+        await User.create({ displayName: "First", email: "asha@iiitkottayam.ac.in", passwordHash: "x", emailVerifiedAt: new Date() });
 
-        const res = await register({ ...validUser, displayName: "Someone Else", email: "  asha@example.COM " });
+        const res = await rawRegister({ ...validUser, displayName: "Someone Else", email: "  asha@IIITKOTTAYAM.AC.IN ", registrationProof });
 
         assert.equal(res.status, 409);
         assert.deepEqual(res.body, {
             error: { code: "EMAIL_TAKEN", message: "An account with this email already exists." }
         });
         assert.equal(getSessionSetCookie(res), undefined);
-        assert.equal(await User.countDocuments({ email: "asha@example.com" }), 1);
+        assert.equal(await User.countDocuments({ email: "asha@iiitkottayam.ac.in" }), 1);
     });
 
-    test("concurrent registrations with the same email: exactly one succeeds", async () => {
-        const variants = ["race@example.com", "RACE@example.com", " race@EXAMPLE.com", "Race@Example.Com", "race@example.com "];
+    test("concurrent registrations with the same email and proof: exactly one succeeds", async () => {
+        const registrationProof = await obtainRegistrationProof(app, "race@iiitkottayam.ac.in");
+        const variants = ["race@iiitkottayam.ac.in", "RACE@iiitkottayam.ac.in", " race@IIITKOTTAYAM.ac.in", "Race@IiitKottayam.Ac.In", "race@iiitkottayam.ac.in "];
 
         const responses = await Promise.all(
-            variants.map((email, i) => register({ ...validUser, displayName: `Racer ${i}`, email }))
+            variants.map((email, i) => rawRegister({ ...validUser, displayName: `Racer ${i}`, email, registrationProof }))
         );
 
         const statuses = responses.map((res) => res.status).sort();
-        assert.deepEqual(statuses, [201, 409, 409, 409, 409]);
-        for (const res of responses.filter((r) => r.status === 409)) {
-            assert.equal(res.body.error.code, "EMAIL_TAKEN");
+        assert.deepEqual(statuses, [201, 400, 400, 400, 400]);
+        for (const res of responses.filter((r) => r.status === 400)) {
+            assert.equal(res.body.error.code, "REGISTRATION_PROOF_INVALID");
         }
-        assert.equal(await User.countDocuments({ email: "race@example.com" }), 1);
+        assert.equal(await User.countDocuments({ email: "race@iiitkottayam.ac.in" }), 1);
     });
 });
 
@@ -177,7 +188,7 @@ describe("POST /api/auth/login", () => {
 
     test("wrong password and unknown email get the identical generic 401", async () => {
         const wrongPassword = await login({ email: validUser.email, password: "wrong password!" });
-        const unknownEmail = await login({ email: "nobody@example.com", password: validUser.password });
+        const unknownEmail = await login({ email: "nobody@iiitkottayam.ac.in", password: validUser.password });
 
         const expected = { error: { code: "INVALID_CREDENTIALS", message: "Invalid email or password." } };
         assert.equal(wrongPassword.status, 401);
@@ -209,7 +220,7 @@ describe("POST /api/auth/login", () => {
     test("regression: passwords over 72 bytes are rejected at login, not truncated by bcrypt", async () => {
         const password72 = "p".repeat(64) + "€€" + "zz"; // 64 + 2×3 + 2 = 72 bytes
         assert.equal(Buffer.byteLength(password72, "utf8"), 72);
-        const email = "bytes@example.com";
+        const email = "bytes@iiitkottayam.ac.in";
         assert.equal((await register({ ...validUser, email, password: password72 })).status, 201);
 
         // Premise: bcrypt alone WOULD accept the longer password, because it
@@ -340,7 +351,8 @@ describe("GET /api/auth/me and requireAuth", () => {
 describe("POST /api/auth/logout", () => {
     test("clears the cookie with the same attributes, after which /me is 401", async () => {
         const agent = request.agent(app);
-        await agent.post("/api/auth/register").send(validUser).expect(201);
+        const registrationProof = await obtainRegistrationProof(app, validUser.email);
+        await agent.post("/api/auth/register").send({ ...validUser, registrationProof }).expect(201);
         await agent.get("/api/auth/me").expect(200);
 
         const res = await agent.post("/api/auth/logout").set("Content-Type", "application/json");
@@ -392,7 +404,8 @@ describe("request protections on auth routes", () => {
     });
 
     test("the Vite dev origin is accepted", async () => {
-        const res = await request(app).post("/api/auth/register").set("Origin", TEST_ORIGIN).send(validUser);
+        const registrationProof = await obtainRegistrationProof(app, validUser.email);
+        const res = await request(app).post("/api/auth/register").set("Origin", TEST_ORIGIN).send({ ...validUser, registrationProof });
         assert.equal(res.status, 201);
     });
 });
@@ -400,7 +413,7 @@ describe("request protections on auth routes", () => {
 describe("rate limiting", () => {
     test("too many failed logins return 429 RATE_LIMITED", async () => {
         const limitedApp = createTestApp({ rateLimit: { login: { limit: 2 }, register: { limit: 1000 } } });
-        await register(validUser, limitedApp).expect(201);
+        assert.equal((await register(validUser, limitedApp)).status, 201);
 
         const attempt = () => login({ email: validUser.email, password: "wrong password!" }, limitedApp);
         assert.equal((await attempt()).status, 401);
@@ -413,7 +426,7 @@ describe("rate limiting", () => {
 
     test("successful logins do not count towards the login limit", async () => {
         const limitedApp = createTestApp({ rateLimit: { login: { limit: 2 }, register: { limit: 1000 } } });
-        await register(validUser, limitedApp).expect(201);
+        assert.equal((await register(validUser, limitedApp)).status, 201);
 
         for (let i = 0; i < 4; i++) {
             const res = await login({ email: validUser.email, password: validUser.password }, limitedApp);
@@ -423,9 +436,9 @@ describe("rate limiting", () => {
 
     test("too many registrations return 429 RATE_LIMITED", async () => {
         const limitedApp = createTestApp({ rateLimit: { login: { limit: 1000 }, register: { limit: 1 } } });
-        await register(validUser, limitedApp).expect(201);
+        assert.equal((await register(validUser, limitedApp)).status, 201);
 
-        const res = await register({ ...validUser, email: "second@example.com" }, limitedApp);
+        const res = await register({ ...validUser, email: "second@iiitkottayam.ac.in" }, limitedApp);
         assert.equal(res.status, 429);
         assert.equal(res.body.error.code, "RATE_LIMITED");
     });
