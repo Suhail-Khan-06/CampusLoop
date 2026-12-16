@@ -57,18 +57,53 @@ Verification:
 
 Known limitations: no server-side JWT revocation; rate-limit counts are per process.
 
-## Current
-
 ### Milestone 3 + 4A — Locations, ride model, ride creation and discovery
+**Status:** implemented and committed (`19aa532`).
 - Predefined and normalized custom locations with explicit aliases; `GET /api/locations`.
 - `Ride` model with derived organizer, occupancy and status.
 - Transactional `POST /api/rides` (`scheduleVersion` coordination, overlap check).
 - `GET /api/rides` search and 7-day browse, and `GET /api/rides/:id` with backend-enforced public/private views and fare shares.
+- Automated run at implementation time: **321 passed, 0 failed**.
+
+## Current
+
+### Milestone 4B + 5 — Ride membership, privacy, fare and My Rides
+**Status:** implemented and tested by Code-Zero. **Not yet independently verified** by the developer.
+
+Delivered:
+- **`POST /api/rides/:id/join`:** direct join in one MongoDB transaction.
+  - The request must include `{ "acknowledgeCoordinationOnly": true }`: joining is a coordination commitment, not a taxi reservation.
+  - The user's `scheduleVersion` is bumped first, so concurrent create/join requests by the same student are handled one at a time.
+  - Diagnostics: not found, cancelled, departed, already a member, full, schedule overlap (including departed-but-not-arrived rides).
+  - The time is refreshed before ONE conditional update whose filter repeats every guard: active, departure > `$$NOW`, not already a member, seat available.
+  - A failed join changes nothing.
+- **`POST /api/rides/:id/leave`:** withdrawal as ONE atomic single-document update pipeline (no transaction needed; only the ride changes).
+  - `$$NOW` is used in both the filter (rejects withdrawal at or after departure) and the pipeline (late flag, timestamps), so there is no read-to-write gap.
+  - Late = 60 minutes or less before departure.
+  - The organizer passes to the earliest remaining member.
+  - When the last member leaves, the ride is cancelled with an empty member list and cancellation details, in the same write.
+  - The reason is required (1–300 characters) and stored via `$literal`.
+- **Privacy fix:** `GET /api/rides/:id` (and create, join and My Rides) now decide access and serialize from the same ride document. Previously the code checked once and then re-read the ride.
+  - Requests made after a withdrawal is saved get the public view only.
+  - This does not take back information already returned, or a response already on its way.
+- **Fare** shares follow membership changes automatically. Cancelled or empty rides return `null` per-person values.
+- **`GET /api/me/rides?view=upcoming|past`:** current memberships only. Upcoming is soonest first; past is departure ≤ now, most recent first. Never marked "completed".
+- **`docs/API.md`:** request and response formats for frontend integration.
+
+Verification (run by Code-Zero, not yet by the developer):
+- `npm --prefix server test`: **385 passed, 0 failed, 0 skipped** (71 suites). That is the previous 321 plus 64 new tests in:
+  - `tests/rides/ride.membership.unit.test.js`: late-withdrawal boundaries 61 / 60 / 59 / 1 / 0 / −1 minutes; join, reason and query validation.
+  - `tests/rides/rides.join.integration.test.js`
+  - `tests/rides/rides.leave.integration.test.js`: includes the privacy regression test.
+  - `tests/rides/rides.concurrency.integration.test.js`: final-seat race, same-user overlapping joins, create vs join, duplicate joins, concurrent withdrawals, join vs final-member withdrawal, join vs organizer withdrawal. Each race is repeated, and the final database invariants are asserted.
+  - `tests/rides/myrides.integration.test.js`
+- The privacy regression test was confirmed to **fail** against the old check-then-re-read code (temporarily restored), then pass with the fix.
+
+Known limitations:
+- Concurrency tests are probabilistic: they prove the invariants for the interleavings that occurred, not every possible one.
+- The exact 60-minute and departure boundaries in the database (`$$NOW`) are covered by unit tests of the same rule and by 61 / 59 / 1-minute integration tests, not by an exact-millisecond integration test.
+- Former-member ride history is not implemented (deferred).
 
 ## Pending
-Privacy, fare calculation and activity history are core P0 requirements, not optional extras.
-
-- **Milestone 4B — Ride membership:** join, withdraw (including late withdrawal), organizer succession, automatic cancellation, with concurrency tests against the isolated replica-set test database.
-- **Milestone 5 — Privacy, fare and history (core P0):** complete activity history for membership changes, former-member access rules, and upcoming and past ride views. Member-only details, the 24-hour private window and fare shares are introduced in M4A.
 - **Milestone 6 — Frontend ride flows:** auth pages, ride search and creation, ride details, my rides, IST display, responsive layout.
 - **Milestone 7 — Submission readiness:** end-to-end checks, documentation and final review.

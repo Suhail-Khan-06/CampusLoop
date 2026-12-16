@@ -4,7 +4,8 @@
 const {
     MIN_DEPARTURE_LEAD_MS,
     MAX_DEPARTURE_LEAD_MS,
-    PRIVATE_ACCESS_AFTER_ARRIVAL_MS
+    PRIVATE_ACCESS_AFTER_ARRIVAL_MS,
+    LATE_WITHDRAWAL_WINDOW_MS
 } = require("./ride.constants");
 
 const time = (value) => (value instanceof Date ? value.getTime() : new Date(value).getTime());
@@ -80,7 +81,24 @@ function canSeePrivateDetails(ride, viewerId, now) {
     return isCurrentMember(ride, viewerId) && time(now) < privateAccessUntil(ride).getTime();
 }
 
+/**
+ * Withdrawal timing rule:
+ *   lead ≤ 0          → "too_late" (at or after departure: rejected)
+ *   0 < lead ≤ 60 min → "late"     (allowed, recorded as late; exactly 60 is late)
+ *   lead > 60 min     → "on_time"
+ * The authoritative decision is made by MongoDB with $$NOW inside the atomic
+ * withdrawal update (see leaveRide); this pure version documents and tests the
+ * same rule and is used to explain a rejected withdrawal.
+ */
+function classifyWithdrawal(departureTime, now) {
+    const lead = time(departureTime) - time(now);
+    if (lead <= 0) return "too_late";
+    if (lead <= LATE_WITHDRAWAL_WINDOW_MS) return "late";
+    return "on_time";
+}
+
 module.exports = {
+    classifyWithdrawal,
     periodsOverlap,
     checkDepartureWindow,
     memberUserId,

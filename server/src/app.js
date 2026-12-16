@@ -11,6 +11,7 @@ const { createAuthRouter } = require("./modules/auth/auth.routes");
 const { createUsersRouter } = require("./modules/users/users.routes");
 const locationsRoutes = require("./modules/locations/locations.routes");
 const { createRidesRouter } = require("./modules/rides/ride.routes");
+const { createMeRouter } = require("./modules/rides/me.routes");
 
 /**
  * Builds the Express application without connecting to a database or
@@ -43,6 +44,7 @@ function createApp(options = {}) {
     app.use("/api/users", createUsersRouter({ requireAuth }));
     app.use("/api/locations", locationsRoutes);
     app.use("/api/rides", createRidesRouter({ requireAuth }));
+    app.use("/api/me", createMeRouter({ requireAuth }));
 
     // Must come after every route.
     app.use(notFound);

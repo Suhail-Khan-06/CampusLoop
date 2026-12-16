@@ -1,9 +1,15 @@
 const express = require("express");
 const HttpError = require("../../utils/HttpError");
 const { validateRideQuery } = require("./ride.validation");
-const { createRide, searchRides, browseRides, getRideForViewer } = require("./ride.service");
+const { createRide, searchRides, browseRides, getRideForViewer, joinRide, leaveRide } = require("./ride.service");
 
 const OBJECT_ID_PATTERN = /^[a-f0-9]{24}$/i;
+
+function assertRideId(id) {
+    if (!OBJECT_ID_PATTERN.test(id)) {
+        throw new HttpError(400, "VALIDATION_ERROR", "Invalid ride id.", { fields: { id: "Must be a 24-character hexadecimal id." } });
+    }
+}
 
 /** /api/rides — every route requires a signed-in student. */
 function createRidesRouter({ requireAuth }) {
@@ -22,10 +28,18 @@ function createRidesRouter({ requireAuth }) {
     });
 
     router.get("/:id", async (req, res) => {
-        if (!OBJECT_ID_PATTERN.test(req.params.id)) {
-            throw new HttpError(400, "VALIDATION_ERROR", "Invalid ride id.", { fields: { id: "Must be a 24-character hexadecimal id." } });
-        }
+        assertRideId(req.params.id);
         res.json(await getRideForViewer(req.user._id, req.params.id));
+    });
+
+    router.post("/:id/join", async (req, res) => {
+        assertRideId(req.params.id);
+        res.json(await joinRide(req.user._id, req.params.id, req.body));
+    });
+
+    router.post("/:id/leave", async (req, res) => {
+        assertRideId(req.params.id);
+        res.json(await leaveRide(req.user._id, req.params.id, req.body));
     });
 
     return router;

@@ -35,5 +35,13 @@ module.exports = Object.freeze({
         "estimatedFare"
     ]),
     SEARCH_FIELDS: Object.freeze(["origin", "destination", "preferredTime", "flexibility"]),
+    // Membership (M4B)
+    LATE_WITHDRAWAL_WINDOW_MS: 60 * MINUTE_MS, // withdrawing ≤ 60 min before departure is "late"
+    WITHDRAWAL_REASON_MAX: 300,
+    JOIN_FIELDS: Object.freeze(["acknowledgeCoordinationOnly"]),
+    LEAVE_FIELDS: Object.freeze(["reason"]),
+    // My Rides (M5)
+    MY_RIDES_VIEWS: Object.freeze(["upcoming", "past"]),
+    MY_RIDES_LIMIT: 100,
     ACTIVITY_TYPES: Object.freeze(["created", "joined", "withdrew", "promoted", "cancelled"])
 });

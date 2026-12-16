@@ -179,4 +179,61 @@ function validateRideQuery(query) {
     return result;
 }
 
-module.exports = { validateCreateRideInput, validateRideQuery };
+function requireObjectBody(input, message) {
+    if (!isPlainObject(input)) {
+        throw new HttpError(400, "VALIDATION_ERROR", message, { fields: { body: "Request body must be a JSON object." } });
+    }
+}
+
+/**
+ * POST /api/rides/:id/join body: exactly { "acknowledgeCoordinationOnly": true }.
+ * The student confirms that joining is a coordination commitment with other
+ * students, not a guaranteed taxi reservation.
+ */
+function validateJoinInput(input) {
+    requireObjectBody(input, "Invalid join request.");
+    const errors = new Map();
+    rejectUnknown(input, C.JOIN_FIELDS, errors);
+    if (input.acknowledgeCoordinationOnly !== true) {
+        errors.set(
+            "acknowledgeCoordinationOnly",
+            "You must acknowledge that joining is a coordination commitment, not a guaranteed taxi reservation."
+        );
+    }
+    throwIfErrors(errors, "Invalid join request.");
+}
+
+/** POST /api/rides/:id/leave body: { "reason": string } (required, 1–300 characters after trimming). */
+function validateWithdrawalInput(input) {
+    requireObjectBody(input, "Invalid withdrawal request.");
+    const errors = new Map();
+    rejectUnknown(input, C.LEAVE_FIELDS, errors);
+    const reason = multilineText(input.reason, { label: "Reason", min: 1, max: C.WITHDRAWAL_REASON_MAX, required: true });
+    if (reason.error) errors.set("reason", reason.error);
+    throwIfErrors(errors, "Invalid withdrawal request.");
+    return { reason: reason.value };
+}
+
+/** GET /api/me/rides query: optional view=upcoming|past (default upcoming). */
+function validateMyRidesQuery(query) {
+    const errors = new Map();
+    rejectUnknown(query, ["view"], errors);
+    let view = "upcoming";
+    if (query.view !== undefined) {
+        if (typeof query.view !== "string" || !C.MY_RIDES_VIEWS.includes(query.view)) {
+            errors.set("view", `View must be one of ${C.MY_RIDES_VIEWS.join(", ")}.`);
+        } else {
+            view = query.view;
+        }
+    }
+    throwIfErrors(errors, "Invalid query.");
+    return { view };
+}
+
+module.exports = {
+    validateCreateRideInput,
+    validateRideQuery,
+    validateJoinInput,
+    validateWithdrawalInput,
+    validateMyRidesQuery
+};
