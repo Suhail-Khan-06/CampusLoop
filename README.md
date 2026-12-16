@@ -1,29 +1,34 @@
 # CampusLoop
 
-**Campus co-traveller discovery and coordination for IIIT Kottayam students.**
+A website for IIIT Kottayam students to find co-travellers and coordinate shared trips.
 
-CampusLoop is a MERN application designed and developed by Mohammed Suhail Ahmed Khan (B.Tech CSE, IIIT Kottayam) for the Frigga Cloud Software Developer assessment.
+Built by Mohammed Suhail Ahmed Khan, B.Tech CSE, IIIT Kottayam, for the Frigga Cloud Software Developer assessment, using the MERN stack and AI-assisted development.
 
-## Problem and scope
+## Why CampusLoop?
 
-Students travelling between campus, railway stations, towns and the airport often coordinate shared trips through scattered WhatsApp messages. CampusLoop gives them a structured way to discover compatible trips, join a group and share pickup information. The idea was informed by my own campus travel experience and by Alma Mater at NIT Trichy.
+At IIIT Kottayam, most shops and restaurants are around 8–9 km away from campus, in Pala. For things like visiting a mall, getting a laptop serviced at an authorised service centre or catching a train, we often have to travel to Kottayam.
 
-CampusLoop coordinates students; it does not book taxis, provide vehicles, guarantee transportation or process payments.
+During weekends, festive holidays and semester breaks, many students travel to Kottayam Railway Station or Cochin International Airport. Taking a bus with luggage isn't always convenient, so we usually try to find other students travelling to the same place and share a cab.
 
-## Features
+Most of this coordination happens through WhatsApp groups. Messages like “Anyone going to Kottayam Railway Station on 20 December around 10 AM?” are quite common. When a lot of students post their plans, older messages get buried. Someone travelling to the same destination at the same time might miss an existing message and post another one. There could already be enough students to share a cab, but they simply haven't found each other.
 
-- **Institutional registration:** verify ownership of an `@iiitkottayam.ac.in` mailbox using a six-digit emailed code before creating an account. Normal login requires a verified institutional account.
-- **Ride creation:** choose a route with campus at one end, departure time, estimated duration, capacity, private pickup instructions and optional total fare and public notes.
-- **Discovery:** browse upcoming rides or search by route, preferred departure and time flexibility. Matching rides are ordered by proximity to the requested departure time.
-- **Membership:** join available rides after acknowledging that this is coordination, not a guaranteed booking. Atomic updates prevent overbooking and duplicate memberships; transactions prevent overlapping commitments for the same student.
-- **Withdrawal:** a reason is required; late withdrawals are identified, the seat is released, the earliest remaining member inherits the organizer role and the ride is cancelled when its last member leaves.
-- **Fare estimates and privacy:** calculate equal estimated shares as membership changes; only eligible current members can see pickup instructions, member contact details and activity history, until 24 hours after estimated arrival.
-- **My Rides and profile:** view current upcoming and past memberships and update display name or optional contact details.
-- **Reviewer demo:** isolated, explicitly launched local environment with fictional accounts and a temporary database.
+I wanted to make this process easier by building a small website where students can post their travel plans and search for others travelling around their preferred time, instead of repeatedly going through WhatsApp messages.
 
-## Quick start for assessment reviewers
+I took inspiration from Alma Mater at NIT Trichy. My goal wasn't to invent a new concept, but to build something useful for students at my own college.
 
-The reviewer demo does not require an institutional email, SMTP credentials or an Atlas account. Use Node.js 24 LTS and npm; an internet connection is needed to install dependencies and download the MongoDB binary on first use. Development was verified on Windows with Node.js 24.24.0.
+CampusLoop helps students coordinate their journeys. It is not a taxi booking service and does not arrange vehicles or collect payments.
+
+## What you can do
+
+- Register with a verified IIIT Kottayam email address.
+- Browse upcoming rides or search by route and flexible departure time.
+- Offer a ride with an estimated journey duration, capacity, pickup instructions and optional fare.
+- Join or withdraw from a ride and see estimated fare shares. After joining, you can see the pickup instructions and any contact details other members have chosen to share, so you can arrange the trip outside the app.
+- View upcoming and past memberships in My Rides and manage your profile.
+
+## Try CampusLoop locally (reviewer demo)
+
+CampusLoop is not publicly deployed, so the way to try it is to run it locally. The reviewer demo does not require an institutional email, SMTP credentials or an Atlas account. You need Node.js and npm, and an internet connection to install dependencies and download the MongoDB binary on first use. I developed and tested it on Windows with Node.js 24.24.0. Other recent Node.js versions may work, but I haven't tested them.
 
 ```sh
 git clone https://github.com/Suhail-Khan-06/CampusLoop.git
@@ -32,13 +37,13 @@ npm --prefix server ci
 npm --prefix client ci
 ```
 
-Start the demo backend in one terminal:
+From the repository root, start the demo backend in one terminal:
 
 ```sh
 npm --prefix server run demo
 ```
 
-Start the demo frontend in another terminal:
+In a second terminal, also from the repository root:
 
 ```sh
 npm --prefix client run demo
@@ -46,15 +51,24 @@ npm --prefix client run demo
 
 Open **http://127.0.0.1:5173/login** and select a fictional account from **Local demo accounts** (Asha Menon, Ravi Kumar or Meera Nair).
 
+Normal registration doesn't work in demo mode, because the demo has no email service to send verification codes. Use the demo account buttons instead of **Create an account**.
+
 ### Suggested reviewer walkthrough
 
-1. Sign in as Asha and offer a ride from IIIT Kottayam to Kottayam Railway Station, with a future departure, one-hour duration, four seats, an estimated total fare of ₹1,000 and fictional pickup instructions.
-2. In a separate browser profile or private window, sign in as Ravi. Search for the same route and departure time. Before joining, verify that pickup instructions and member activity are not shown.
-3. Acknowledge the coordination notice and join. Occupancy should change from 1/4 to 2/4, and the estimated share should become ₹500 per person. Private ride information becomes visible.
-4. Open My Rides. Try an overlapping commitment and confirm that it is rejected. Withdraw as a member with a reason and verify the updated seat count.
-5. To check organizer succession, have the organizer leave while another member remains. When the last member leaves, the ride is cancelled.
+The session is stored in a browser cookie, so one browser profile can only be signed in as one account at a time. To keep two accounts signed in at once, use a normal window and a private window, or two different browsers. For the third account, sign out in one of them and sign in as the next student.
 
-The demo uses per-run secrets and an isolated in-memory MongoDB replica set. Data is temporary and is lost when the demo backend stops. Both demo processes are bound to loopback; the demo refuses production mode. Do not expose either process to the network, including by using Vite's `--host` option or a reverse proxy. Stop the demo before launching normal mode on the same ports.
+1. **Asha creates a ride.** Sign in as Asha and open **Offer a ride**: IIIT Kottayam to Kottayam Railway Station, departing **at least two hours from now**, one-hour duration, 4 seats, estimated total fare ₹1,000 and some fictional pickup instructions.
+2. **Ravi finds it.** In a second browser session, sign in as Ravi. On **Explore rides**, search for the same route and departure time, then open the ride. As a non-member, Ravi sees the route, time, seats and a projected share of about ₹500, but not the pickup instructions, member list or activity.
+3. **Ravi joins.** Tick the coordination acknowledgement and join. Seats change from 1 of 4 to 2 of 4, the share becomes about ₹500 each, and the members-only section appears.
+4. **Ravi tries an overlapping ride.** As Ravi, open **Offer a ride** and create a ride whose time overlaps Asha's, for example the same departure time.
+5. **Ravi's ride is rejected, and he withdraws.** The form rejects it as a schedule conflict. Go back to Asha's ride (via **My Rides**) and withdraw with a reason. Seats return to 1 of 4 and the members-only section disappears for Ravi.
+6. **Meera joins.** In that session, sign out and sign in as Meera. Find the same ride and join it.
+7. **Asha withdraws.** In Asha's session, withdraw with a reason. Meera becomes the organizer.
+8. **Meera withdraws.** As Meera, withdraw with a reason. She was the last member, so the ride is cancelled.
+
+Because the departure is more than an hour away, none of these withdrawals count as late.
+
+No `.env` file is needed for this demo. The demo uses per-run secrets and an isolated in-memory MongoDB replica set. Data is temporary and is lost when the demo backend stops. Both demo processes are bound to loopback; the demo refuses production mode. Do not expose either process to the network, including by using Vite's `--host` option or a reverse proxy. Stop the demo before launching normal mode on the same ports.
 
 ## Screenshots
 
@@ -97,32 +111,102 @@ All screenshots below use fictional demo accounts. Dates, fares and pickup instr
 
 </details>
 
+## Decisions I made during development
+
+### 1. Who should be allowed to register?
+
+Initially, anyone with an email address and password could register. While testing, I realised that this was a problem for a college-only application. Outsiders could view travel plans, join rides, access members-only information or take up seats without intending to travel.
+
+Even restricting the email domain would not be enough. For example, Rahul could enter Suhail's college email address, choose his own password and prevent Suhail from creating an account with that address. Checking the email format doesn't prove ownership.
+
+I decided to require a six-digit OTP sent to an `@iiitkottayam.ac.in` mailbox before creating an account. This was feasible without access to the college's student database. It verifies mailbox ownership, not the student's name or current enrolment.
+
+I also needed reviewers without a college email to be able to try the application. Instead of allowing a bypass in normal registration, I added a separate local demo with fictional students and a temporary database.
+
+### 2. Finding a ride without an exact time match
+
+A student who wants to leave at 10 AM might be willing to leave at 9:30 AM if it means finding someone to share a cab with. I chose search windows of ±30, ±60, ±120 and ±240 minutes and sort matches by closeness to the preferred time. Common destinations are predefined, with aliases for recognised names and an option to enter other destinations.
+
+### 3. Direct joining and overlapping trips
+
+I considered an organizer approval system, but it would introduce delays whenever the organizer was unavailable. I chose direct joining with an acknowledgement that joining is a coordination commitment, not a confirmed taxi booking.
+
+That creates two backend problems: two students could compete for the final seat, and one student could try to join two overlapping rides. I use a conditional database update to enforce capacity, and a transaction with a per-user `scheduleVersion` write to serialize competing create/join requests from the same student. Journey duration is used to calculate the expected arrival time, so conflicts are checked using intervals rather than just departure times.
+
+### 4. When someone changes their plans
+
+I considered locking withdrawals close to departure because last-minute changes can increase the fare for everyone else. However, students can have genuine emergencies. The final rule requires a withdrawal reason, marks withdrawals within 60 minutes of departure as late, and does not allow withdrawals at or after departure.
+
+If the organizer leaves, the earliest remaining member automatically takes over. If the last member leaves, the ride is cancelled. The membership change, organizer assignment and cancellation state are updated atomically.
+
+### 5. Fare estimates and privacy
+
+An optional total fare helps students estimate their contribution before joining. The share is recalculated as membership changes, and prospective members can see a projected share. It is an estimate, not a confirmed cab fare.
+
+Authenticated users can see the route, time and availability. Pickup instructions, contact details and membership activity are restricted to eligible current members. Someone who leaves loses access on subsequent requests; current-member access to private details ends 24 hours after the estimated arrival.
+
 ## Technology and architecture
 
 | Layer | Technology |
 | --- | --- |
-| Frontend | React, React Router, JavaScript, Vite, CSS |
-| Backend | Node.js, Express, modular REST API |
-| Database | MongoDB, Mongoose; replica-set transactions |
-| Authentication | bcryptjs, HS256 JWT, HttpOnly cookies, cryptographic OTP and registration proofs |
-| Email | Nodemailer, SMTP over TLS |
-| Tests | Node.js test runner, Supertest, MongoMemoryReplSet, fake mailer |
+| Frontend | React 19.3, React Router 7.18, Vite 8.4, JavaScript, CSS |
+| Backend | Node.js (tested on 24.24.0), Express 5.3, express-rate-limit 8.7, cookie-parser 1.4 |
+| Database | MongoDB with Mongoose 9.13: Atlas in normal mode, in-memory replica set (mongodb-memory-server 12.0) in demo and tests |
+| Authentication | bcryptjs 3.0, jsonwebtoken 9.0 (JWT in HttpOnly cookies), email OTP |
+| Email | Nodemailer 10.6, SMTP over TLS |
+| Testing | Node.js built-in test runner, Supertest 7.3, fake mailer |
+| Version control | Git, GitHub |
+
+Versions are the ones installed from the committed `package-lock.json` files.
+
+I chose MERN as required by the assessment. I kept the frontend and backend separate and placed the important business rules on the server, rather than trusting the browser to enforce capacity, authentication or privacy.
 
 ```mermaid
 flowchart TD
-    A[React client] -->|Same-origin HTTP /api| B[Express API]
-    B --> C[Auth and request middleware]
+    A[React client] -->|HTTP /api via Vite proxy| B[Express API]
+    B --> C[Request guards and authentication]
     C --> D[Auth, users, locations and rides modules]
     D --> E[Services and domain logic]
     E --> F[(MongoDB replica set)]
     E --> G[SMTP mailer]
 ```
 
-The client uses a Vite development proxy. The backend separates validation, services, persistence and serialization; centralized middleware provides consistent errors and authentication checks. Database indexes enforce uniqueness and support route and membership queries. A per-user `scheduleVersion` write inside create/join transactions serializes competing schedule additions, and a conditional ride update prevents two students from taking the same final seat. Withdrawal updates membership and derived organizer/cancellation state atomically in the ride document.
+The backend separates routes, validation, services, models and response serialization. Multi-document changes such as account creation with proof consumption or ride joining with schedule conflict checks use transactions. Single-document membership changes use atomic updates. OTPs are stored as keyed hashes rather than plaintext; verification produces a short-lived, single-use proof that is consumed in the account creation transaction.
 
-Passwords are hashed with bcrypt. Registration codes are generated with cryptographic randomness and stored as keyed hashes, expire in five minutes, have a 60-second resend cooldown and limited attempts. A successful verification yields a short-lived, single-use proof bound to the email and purpose. Account creation and proof consumption happen in one transaction. Existing unverified accounts cannot sign in or use protected APIs. The reviewer mode is separate from this institutional authentication path.
+### Following one request through the code
 
-See [API contract](docs/API.md), [application specification](docs/SPEC.md) and [development progress](docs/PROGRESS.md) for implementation details.
+Joining a ride shows how the pieces connect:
+
+1. `client/src/pages/RideDetailsPage.jsx` shows the coordination checkbox and only enables Join once it is ticked.
+2. `rides.join()` in `client/src/lib/endpoints.js` calls `apiRequest()` in `client/src/lib/api.js`, which sends a same-origin `/api` request with the session cookie and turns error responses into an `ApiError` with the backend's error code.
+3. The Vite proxy forwards it to Express. `requestGuard` checks the content type and origin, `requireAuth` checks the JWT cookie and that the account is a verified institutional account, and `ride.routes.js` validates the ride id.
+4. `joinRide()` in `server/src/modules/rides/ride.service.js` runs a MongoDB transaction: it increments the user's `scheduleVersion` first, checks the ride and looks for an overlapping ride, then adds the member with one conditional `findOneAndUpdate` that repeats the capacity, status and departure checks.
+5. `presentRide()` builds the response from the document returned by that update, so the private details are decided from the same state that was written.
+6. Back in the page, error codes such as `RIDE_FULL` or `SCHEDULE_CONFLICT` become specific messages and the ride is refreshed.
+
+Knowing this path helped during debugging. The registration bug I describe below was at one of these boundaries: the page read the API result directly, but the submit guard in `client/src/lib/session.js` returns `{ skipped, value }`.
+
+### How the work was organised
+
+I split the project into milestones. For each one, Code0 inspected the repository and proposed a plan, which I reviewed and corrected before approving it:
+
+| Milestone | Commits |
+| --- | --- |
+| Environment, `.gitignore` fix, Express + Atlas transaction check (manual) | `efab1a6`, `13adbdc`, `083530d` |
+| Application foundation | `15db03b` (Code0), `200c9f9` (my tests, diagnostics and docs) |
+| User model and authentication | `51ae12b`, `1df7838` |
+| Locations, ride creation and search | `19aa532` |
+| Joining, withdrawal, privacy and My Rides | `7c7fec8` |
+| React frontend | `1250f54`, `971bbee`, `62eb9c7` |
+| Explore page bug fix (BUG-003) | `b6a55df`, `6535ddd`, `f4a01c5` |
+| Verified institutional registration and reviewer demo | `f61dde7`, `0c85563` to `fe0f968` |
+| Registration bug fix (BUG-005, manual) | `e96f96b` |
+
+Code0 worked on a separate `code0/...` branch for each plan and committed each approved task separately. Its commits carry a `Co-authored-by: Code-Zero` trailer, which marks the contributions Code0 recorded. A commit without that trailer isn't necessarily free of AI help, because I also used ChatGPT. Who did what in each task is described in the [Code0 activity log](docs/CODE0_LOG.md), not inferred from trailers.
+
+`.code0/tasks/` holds the task notes Code0 wrote when each plan was approved. I've left them as historical records, so some describe decisions I later changed (for example, migrating existing accounts) or show checkboxes that were never updated after the work was committed.
+
+For more detail, see [API contract](docs/API.md), [application specification](docs/SPEC.md) and [development progress](docs/PROGRESS.md).
 
 ## Running normal institutional mode
 
@@ -151,7 +235,7 @@ npm --prefix client run dev
 
 Open http://localhost:5173. Register using an institutional mailbox you control. The backend health endpoint is http://localhost:5000/api/health. Normal mode requires valid infrastructure and credentials; demo mode is the easiest way to review without these dependencies.
 
-## Verification
+## Testing and verification
 
 ```sh
 npm --prefix server test
@@ -159,30 +243,46 @@ npm --prefix client test
 npm --prefix client run build
 ```
 
-Independent final regression run on 16 December 2026, after the manual registration fix:
+I ran the final regression suite on 16 December 2026, after fixing a registration bug found during browser testing.
 
 | Check | Result |
 | --- | --- |
-| Backend | 496 passed, 0 failed, 0 skipped |
-| Frontend | 99 passed, 0 failed, 0 skipped |
-| Total | **595 passed** |
-| Vite production build | Successful |
+| Backend | 496 passed |
+| Frontend | 99 passed |
+| Total | **595 passed, 0 failed, 0 skipped** |
+| Frontend production build | Successful |
 
-Backend tests use an isolated local replica set and fake mailer: they never touch Atlas or send real email. Coverage includes OTP expiry, rate limits, proof replay and concurrency, session checks, ride capacity, overlapping commitments, withdrawal, organizer succession and privacy. Frontend tests exercise pure helpers and API contracts rather than full React components.
+The backend tests use an isolated MongoDB replica set and fake mailer. They do not need Atlas or send real emails. Important cases include simultaneous attempts to take the last seat, overlapping commitments, organizer succession, final-member withdrawal, private data access, OTP expiry, replay and rate limits.
 
-Manual verification included real institutional OTP registration, rejection of personal-email registration/login, session restoration, logout/login and ride creation in the verified database. Earlier core workflows were also tested across two browser sessions, including joining, overlapping-ride rejection, withdrawal, organizer succession, cancellation and the Explore search fix. After the authentication upgrade, the local reviewer demo was manually exercised with separate fictional accounts: create, search, join, updated fare, members-only details and My Rides.
+I also tested the application with separate browser sessions. I checked the main create, search, join and withdrawal flows, fare changes, organizer succession and cancellation. After the authentication upgrade, I registered using my own institutional inbox, checked login and session persistence and repeated the main ride discovery and joining workflow using the local demo.
 
-The live registration test uncovered a frontend response-unwrapping bug not caught by the automated suite. I corrected the two handlers and independently verified successful registration and re-ran the suite. See the [Code0 activity log](docs/CODE0_LOG.md).
+Manual testing mattered: it uncovered a blank screen when switching from browse to search, and later a registration failure even though the OTP was accepted. The latter came from reading the wrong level of a wrapped API response. I corrected the registration handlers with ChatGPT's help, successfully registered and reran the tests and build.
 
-## AI-assisted development
+The frontend tests mainly cover helper logic and API contracts, not full browser workflows. I did not add a dedicated component regression test for the registration bug or separately reconfirm its countdown display after the fix.
 
-Code0 was used for implementation planning, code generation, debugging, test design and security review. I reviewed important design decisions, configured the development infrastructure, independently ran tests and browser workflows, and applied manual fixes. ChatGPT assisted with planning, reviewing Code0 output and diagnosing issues. The [Code0 activity log](docs/CODE0_LOG.md) records five specific activities, the contribution of each tool and the independently observed outcomes. Earlier milestones are retained in the Git history.
+## How I used AI during development
 
-## Known limitations and future work
+Code0 generated much of the implementation and automated tests. I used ChatGPT to help plan the project, compare alternatives, review proposed changes and diagnose issues. My work included defining the product rules, approving or correcting implementation plans, setting up Git, Atlas and SMTP, independently running tests, checking the application in the browser and making some manual fixes.
 
-- Institutional email verification proves control of a mailbox, not current enrollment or student identity beyond that mailbox.
-- Password recovery, password change and server-side session revocation are not implemented. Logout clears the cookie; a copied JWT may remain usable until its 24-hour expiry.
-- Per-IP limits are in-memory and reset on process restart. Deployment behind a trusted reverse proxy requires deliberate configuration; otherwise clients may share an IP-based limit. Email challenge limits are stored in the database.
-- SMTP delivery depends on the configured provider. Concurrent tests cover observed interleavings, not every theoretical ordering. There are no automated full-browser tests; the registration fix was retested manually, and the countdown display was not separately reconfirmed after the fix.
-- No payments, taxi dispatch, maps, chat, notifications, account deletion or automated ride-completion verification. Former-member history and post-publication editing are deferred.
-- This is a pre-release assessment project, not a deployed production service. The legacy development database is retained separately rather than migrated. A real production rollout would require further operational and security hardening.
+I didn't approve Code0's plans as they were. For example, I restricted test discovery so a standalone script could never run against the live database. I also dropped the migration of existing accounts that the authentication plan included and used a fresh database instead. I required withdrawal timing to use the database clock rather than the server's.
+
+The five tasks where I used Code0:
+
+1. **Repository configuration:** Code0 found that my `.gitignore` held shell commands instead of patterns; I fixed and tested it.
+2. **MERN foundation:** Code0 planned and built the Express/React structure and first tests; I changed the plan and added two tests.
+3. **Verified registration:** Code0 implemented email OTP registration and a local demo to my requirements. Its review found security issues, which were fixed. My browser test then found a bug the automated tests missed.
+4. **Concurrency and privacy:** Code0 implemented transactional joining and atomic withdrawal, and its review found a privacy race, which it fixed.
+5. **Explore page crash:** Code0 traced a blank screen to a render-timing issue rather than hiding the error.
+
+Details, including what I verified myself and feedback on the tool: [Code0 activity log](docs/CODE0_LOG.md).
+
+## Known limitations
+
+- Email verification confirms mailbox ownership, not current enrolment or legal identity.
+- Password recovery, password change and server-side JWT revocation are not implemented. Logout clears the cookie, but a copied JWT may remain usable until its 24-hour expiry.
+- Per-IP rate limits reset on process restart. A production reverse proxy requires appropriate configuration. Email challenge limits are stored in the database.
+- Students who withdraw do not have a separate former-member ride history. Published ride details cannot be edited in this version.
+- Concurrency tests cover the interleavings observed during execution, not every theoretical ordering. Full browser automation is not implemented.
+- No taxi dispatch, payments, chat, maps, notifications or confirmed ride completion. CampusLoop is a locally tested assessment project, not a deployed production service.
+
+If I continue developing the project, I would prioritise feedback from students, destination-based notifications and account recovery before expanding its scope.

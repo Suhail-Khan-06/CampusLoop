@@ -1,5 +1,28 @@
 # CampusLoop — Progress
 
+Code0 mostly maintained this log during development, updating it as each milestone finished. In this log, "Code-Zero" is Code0 (the name used in its commit trailers) and "the developer" is me. Each milestone section below is kept as it was written at the time, except that its status lines now point to the final checkpoint where later work changed them. The final checkpoint records my own verification at the end of the project.
+
+## Final checkpoint — 16 December 2026
+
+**Status:** implementation complete for this submission. A4 (password recovery and password change) was **not** implemented.
+
+Verified by the developer:
+
+- **Automated tests:** `npm --prefix server test` **496 passed**, `npm --prefix client test` **99 passed**, 0 failed and 0 skipped. `npm --prefix client run build` succeeded. Run on Windows with Node.js 24.24.0, after the BUG-005 fix.
+- **Browser verification of the ride workflow (Milestone 6),** with separate browser sessions for different students: creating and finding rides, joining, fare changes, rejection of overlapping rides, withdrawal, loss of private access after withdrawal, organizer succession and cancellation when the final member leaves.
+- **BUG-003 re-test:** repeated the original workflow (one student offers a ride, another searches for it). The matching ride appeared instead of a blank screen. Also checked clearing the search, rejection of a fully past search window and the desktop navigation.
+- **Real institutional registration:** configured SMTP and a fresh database, confirmed SMTP authentication and received a real test email. After the BUG-005 fix, registered with my own institutional inbox, created a ride, confirmed the session persisted and signed in again.
+- **Reviewer demo:** signed in with the fictional demo accounts and repeated the basic create, search and join workflow. The README screenshots come from the demo.
+
+**BUG-005: registration failed after a valid code**
+- **Found by:** the developer, in the browser. All automated tests were passing.
+- **Symptom:** after a valid OTP, the final step reported that the verification proof had expired or been used.
+- **Root cause:** `createSubmitGuard()` in `client/src/lib/session.js` returns `{ skipped, value }`, but `RegisterPage.jsx` read the API fields directly from that wrapper. The proof was therefore `undefined`, and the backend correctly rejected the registration.
+- **Fix:** diagnosed with ChatGPT and corrected manually in `sendCode()` and `handleCodeSubmit()` to use `guarded.value` (`e96f96b`). No backend changes.
+- **Not done:** no dedicated component regression test, and the countdown display was not separately reconfirmed after the fix.
+
+**Not implemented:** A4 (password recovery and password change, and the session versioning that would revoke earlier sessions), server-side JWT revocation, ride history for former members, ride editing and automated browser tests. See the README's known limitations.
+
 ## Completed
 
 ### Milestone 0 — Environment
@@ -66,7 +89,7 @@ Known limitations: no server-side JWT revocation; rate-limit counts are per proc
 - Automated run at implementation time: **321 passed, 0 failed**.
 
 ### Milestone 4B + 5 — Ride membership, privacy, fare and My Rides
-**Status:** implemented and committed (`7c7fec8`). The developer independently ran the full backend suite: **385 passed, 0 failed, 0 skipped (71 suites)**. The complete ride workflow has **not** yet been verified manually in a browser.
+**Status:** implemented and committed (`7c7fec8`). The developer independently ran the full backend suite: **385 passed, 0 failed, 0 skipped (71 suites)**. At this point the complete ride workflow had not yet been verified in a browser. It was verified after Milestone 6 (see the final checkpoint).
 
 Delivered:
 - **`POST /api/rides/:id/join`:** direct join in one MongoDB transaction.
@@ -95,17 +118,15 @@ Verification:
   - `tests/rides/rides.leave.integration.test.js`: includes the privacy regression test.
   - `tests/rides/rides.concurrency.integration.test.js`: final-seat race, same-user overlapping joins, create vs join, duplicate joins, concurrent withdrawals, join vs final-member withdrawal, join vs organizer withdrawal. Each race is repeated, and the final database invariants are asserted.
   - `tests/rides/myrides.integration.test.js`
-- The privacy regression test was confirmed to **fail** against the old check-then-re-read code (temporarily restored), then pass with the fix.
+- Code-Zero reported that the privacy regression test **failed** against the old check-then-re-read code (temporarily restored) and passed with the fix. The developer did not reproduce the failing run independently; they ran the corrected suite, which passed.
 
 Known limitations:
 - Concurrency tests are probabilistic: they prove the invariants for the interleavings that occurred, not every possible one.
 - The exact 60-minute and departure boundaries in the database (`$$NOW`) are covered by unit tests of the same rule and by 61 / 59 / 1-minute integration tests, not by an exact-millisecond integration test.
 - Former-member ride history is not implemented (deferred).
 
-## Current
-
 ### Milestone 6 — Functional React frontend
-**Status:** implemented by Code-Zero; automated tests and production build pass. **Not verified in a browser** (neither by Code-Zero nor yet by the developer). No backend files were changed.
+**Status:** implemented by Code-Zero (`1250f54`, `971bbee`, `62eb9c7`); automated tests and production build pass. No backend files were changed. When written, this milestone had not been verified in a browser. The developer later verified the ride workflow in the browser (see the final checkpoint).
 
 Delivered (`client/src/`):
 - **Foundation:**
@@ -124,7 +145,7 @@ Delivered (`client/src/`):
   - Registration, login and logout.
   - The session is restored with `GET /api/auth/me`; protected and guest-only routes.
   - Backend field errors are shown next to the fields.
-  - A notice explains that institutional identity is not verified.
+  - A notice explains that institutional identity is not verified. (This applied to the original registration and was replaced by verified institutional registration in A2/A3.)
 - **Explore rides:**
   - 7-day browse by default.
   - Search by origin, destination, IST date/time and flexibility (30/60/120/240 minutes, default 60). Predefined locations plus "Other" with a custom name.
@@ -171,14 +192,14 @@ Verification (run by Code-Zero):
 - `npm --prefix server test`: **385 passed, 0 failed, 0 skipped** (71 suites). The backend is unchanged.
 
 Known limitations:
-- No browser verification has been done yet.
+- No browser verification had been done when this section was written (done later; see the final checkpoint).
 - React components are not covered by automated tests. Only the pure logic in `src/lib/` is tested, with Node's built-in runner.
 - `useLocations` caches the location list for the lifetime of the page.
 
 ### Defects found in manual testing
 
 **BUG-003: searching on Explore blanked the whole app**
-- **Status:** fixed by Code-Zero. **Awaiting the developer's re-test**; not yet independently verified.
+- **Status:** fixed by Code-Zero and re-tested by the developer in the browser (see the final checkpoint).
 - **Found by:** the developer, during browser testing with two student accounts.
   - **Symptom:** `TypeError: Cannot read properties of undefined (reading 'windowStart')` in `Results` (`ExplorePage.jsx:107`).
 - **Root cause:** frontend state timing. The backend and `docs/API.md` were correct.
@@ -201,7 +222,7 @@ Known limitations:
 
 ### Institutional authentication upgrade — A2 (backend) and A3 (frontend)
 
-- **Status:** implemented by Code-Zero on branch `code0/c-users-vetha-code0-plans-campusloop-institutional-auth`. **Awaiting the developer's independent verification.** A4 (forgot/change password) has not started.
+- **Status:** implemented by Code-Zero on branch `code0/c-users-vetha-code0-plans-campusloop-institutional-auth`. The developer verified it afterwards with a real institutional inbox and the reviewer demo, and found and fixed BUG-005 (see the final checkpoint). A4 (forgot/change password) was not implemented.
 - **Decisions (developer):** the old unverified registration is removed. The verified app uses a fresh database, and old data is preserved separately with no automatic migration or deletion. Unverified accounts are rejected everywhere, including existing sessions. Demo accounts exist only in an isolated, explicitly enabled local mode.
 - **Backend:**
   - New endpoints: `GET /api/auth/options`, `POST /api/auth/register/request-code`, `POST /api/auth/register/verify-code`. `POST /api/auth/register` now requires a registration proof.
@@ -243,17 +264,15 @@ Known limitations:
   2. Point `MONGODB_URI` at a new database name.
   3. Check the SMTP variables.
 - **Known limitations:**
-  - Real email delivery and browser behaviour have **not** been verified by Code-Zero.
+  - Real email delivery and browser behaviour were **not** verified by Code-Zero. The developer verified them later (see the final checkpoint).
   - Per-IP limits are in memory, so they are per process and reset on restart. They key on the connection IP with `trust proxy` off. Behind a reverse proxy, every client would share one budget until `trust proxy` is set to the exact hop count (this was the case before this change too).
   - A successful verification also uses one unit of the hourly verification budget, because the budget is reserved before the code is checked.
   - Demo mode needs the server's devDependencies and downloads a MongoDB binary on first run.
   - The registration page has no automated UI tests; only its helpers in `src/lib/` are tested.
   - If a registration response is lost after the server created the account, the retry says to verify again even though the account exists. Signing in works.
   - Demo mode trusts the Vite proxy (which adds no forwarding headers). Do not expose the dev server with `--host` while the demo runs.
-  - Logout still does not revoke issued tokens; session versioning is part of A4.
+  - Logout still does not revoke issued tokens; session versioning was planned for A4, which was not implemented.
 
 ## Pending
-- **Developer verification of A2/A3** (registration with a real institutional inbox, and the demo mode), then A4: forgot/change password.
-- **Developer re-test of BUG-003** (original workflow: Student A offers a ride, Student B searches for it).
-- **Developer verification of Milestone 6:** manual two-browser check of the full ride workflow.
-- **Milestone 7 — Submission readiness:** end-to-end checks, documentation and final review.
+
+Nothing for this submission. The earlier pending items (A2/A3 verification, the BUG-003 re-test, browser verification of Milestone 6, and the submission documentation) are done; see the final checkpoint. A4 was not started.

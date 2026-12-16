@@ -2,7 +2,7 @@
 
 CampusLoop is a campus co-traveller discovery and coordination platform for IIIT Kottayam students. It is **not** a taxi booking service: students find each other, form ride groups and coordinate travel.
 
-Current scope: **campus ride sharing only**. Marketplace and MessCount are deferred.
+Scope: **campus ride sharing**. "P0" below means the scope built and verified for this submission. Anything outside it is listed under [Possible future work](#possible-future-work).
 
 ## P0 requirements
 
@@ -50,12 +50,14 @@ Current scope: **campus ride sharing only**. Marketplace and MessCount are defer
 - The verified application uses a fresh database. Older development data is preserved separately and is never migrated or deleted automatically.
 - A reviewer demo mode (`npm --prefix server run demo`) runs only on loopback with an in-memory database, fictional accounts and per-run secrets. It is off by default and refuses to start in production.
 - Emails are normalized to lowercase and must be unique.
-- Passwords are hashed with bcryptjs at cost factor 10. Minimum length is 8, and bcrypt's 72-byte input limit is enforced, so longer input is rejected rather than silently truncated.
+- Passwords are hashed with bcryptjs at cost factor 10. Minimum length is 8, and bcrypt's 72-byte input limit is enforced at both registration and login, so longer input is rejected rather than silently truncated.
 - JWT with a 24-hour expiry, sent in an httpOnly cookie with `SameSite=Lax` and `Secure` in production.
 - Failed login returns one generic invalid-credentials error, without revealing whether the email exists.
+- Per-IP rate limits apply to login, registration, code requests and code verification. They are kept in memory, so they reset on restart. Per-email limits are stored in the database.
+- The server refuses to start with a missing or weak `JWT_SECRET` or `OTP_SECRET`, identical secrets, or invalid SMTP settings. SMTP without implicit TLS must use STARTTLS.
 - Contact information is optional.
-- Logout clears the cookie. No server-side token revocation in P0.
-- No password reset in P0.
+- Logout clears the cookie. No server-side token revocation.
+- Password recovery and password change (planned as "A4") were not implemented.
 
 ### Locations
 - Predefined: IIIT Kottayam, Pala, Kottayam Town, Kottayam Railway Station, Ettumanoor Railway Station, Kochi, Cochin International Airport, Ernakulam Junction, Other.
@@ -114,14 +116,22 @@ Current scope: **campus ride sharing only**. Marketplace and MessCount are defer
 - Approximate equal shares are calculated automatically, rounded up to the nearest rupee, and recalculated as membership changes.
 - No payments and no guaranteed fare obligations.
 
-## Scope control
-- **P1 (optional, only after the core is submission-ready):** saved-search ride alerts, ride editing while the organizer is the only member, announcements, additional history views.
-- Saved-search alerts are live matches shown in the app. They are not push notifications or background notification jobs.
-- **Not in P0:** marketplace, MessCount, GPS tracking, payments, chat.
+## Possible future work
+
+These features are not implemented. They are ideas for later, not unfinished assessment requirements.
+
+- Password recovery, password change and server-side session revocation.
+- Ride history for students who withdrew, and for cancelled rides.
+- Ride editing while the organizer is the only member.
+- Saved-search ride alerts and destination-based notifications.
+- Announcements within a ride group.
+
+Out of scope: taxi dispatch, GPS tracking, payments and in-app chat.
 
 ## Architecture
 - Modular monolith in JavaScript.
-- **Backend:** Express, Mongoose, MongoDB Atlas (CommonJS). Application creation is separate from server startup. Shared authentication, validation and error-handling middleware. Pure domain functions where appropriate. Modules: auth, users, rides.
+- **Backend:** Express, Mongoose and MongoDB (CommonJS): Atlas or another replica set in normal mode, an in-memory replica set in demo mode and tests. Application creation (`src/app.js`) is separate from server startup (`src/server.js`) and the demo entry point (`src/demo.js`). Shared authentication, validation and error-handling middleware. Pure domain functions where appropriate.
+- **Modules:** `auth` (sessions, email verification, mailer, reviewer demo), `users` (account model and profile), `locations` (predefined locations, aliases and custom-name normalization) and `rides` (creation, search, membership, privacy and My Rides).
 - **API errors:** `{ "error": { "code": "MACHINE_CODE", "message": "Human readable", "details": { } } }`, where `details` is optional. Unexpected errors never expose internal information.
 - **Frontend:** React with Vite, reusable components, Vite dev proxy for `/api`.
 - **Testing:** Node.js built-in test runner, Supertest, isolated test database, replica-set-backed integration tests for transactions.

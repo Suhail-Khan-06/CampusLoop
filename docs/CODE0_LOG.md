@@ -1,84 +1,114 @@
-# Code0 Activity Log
+# How I used Code0 while building CampusLoop
 
-Five selected activities from the development of CampusLoop, with the AI contribution, my decisions and independently verified outcomes. This is a summary of actual work, not a claim that I wrote all generated code myself. Code0 generated much of the implementation and its tests; ChatGPT assisted with planning, reviewing designs, diagnostics and manual fixes. I approved decisions, configured infrastructure and ran the application and tests independently.
+Code0 generated much of the application code and automated tests. I used it to plan milestones, implement approved changes, investigate bugs and review the code. I also used ChatGPT to help evaluate plans, understand technical decisions and diagnose issues. My contribution was defining the requirements, reviewing proposed changes, configuring infrastructure, independently testing the application and making selected manual corrections.
 
-## 1. Repository setup: malformed `.gitignore`
+The five activities below are examples from the actual development process.
 
-**Task:** Check the initial repository's ignore rules before configuring secrets or installing dependencies.
+## 1. Fixing the repository configuration
 
-**Code0 contribution:** Code0 found that `.gitignore` contained literal Windows shell commands rather than ignore patterns (initial commit `efab1a6`). As a result, `.env` and `node_modules/` were not protected by the intended rules.
+**Problem:** Code0 found that my initial `.gitignore` contained Windows shell commands instead of ignore patterns. This meant that `.env` and `node_modules/` were not being excluded as intended.
 
-**My verification and action:** I inspected the file and used `git check-ignore` to confirm that the rules were not working. I manually replaced the shell block with actual ignore patterns for `node_modules/`, `.env`, `.env.*`, `dist/`, `coverage/` and logs, preserving the `.env.example` exception. I verified the corrected rules and committed the fix as `13adbdc`.
+**What I did:** I checked the finding with `git check-ignore`, corrected the file manually and ran the check again. I kept `.env.example` trackable while excluding actual environment files, dependencies, build output and logs.
 
-**Outcome:** Local environment credentials and installed dependencies are excluded by the corrected rules. Later, before setting up SMTP, I independently confirmed `git check-ignore -v server/.env` matched the ignore rule and `git ls-files server/.env` returned nothing.
+**Result:** The ignore rules worked. Before publication I also confirmed that `server/.env` was ignored, not tracked and had no recorded commit history at that path. I also searched the committed files for my current credentials and found none, although that check doesn't guarantee nothing sensitive was ever committed.
 
-**Lesson:** An ignore file's existence does not prove its rules work; verify it before adding sensitive configuration. Ignore rules do not remove secrets already committed in history.
+**What I learned:** Having a `.gitignore` is not enough; its rules need to be tested before adding sensitive configuration.
 
-## 2. Application foundation and API error handling
+Related commit: `13adbdc`.
 
-**Task:** Establish the modular MERN foundation, dev proxy, database connection and repeatable tests.
+## 2. Setting up the MERN application
 
-**Code0 contribution:** Code0 proposed and implemented the Express app/config/server separation, health endpoint, error middleware, `.env.example`, React/Vite client, proxy and eight foundation tests. The implementation appears in the milestone commits, including `15db03b`.
+**Task:** Build the foundation of the application, including the Express server, React client, database connection, error handling and automated test setup.
 
-**My decisions and actions (with ChatGPT assistance):** I required test discovery to be restricted to `tests/**/*.test.js` so the separate live Atlas transaction script would not accidentally run as part of the suite. I required a consistent `{ error: { code, message, details? } }` API error contract and no exposed artificial testing routes. I added two tests by hand: oversized JSON should return 413, and artificial error routes must not exist in the real app. I improved the database startup diagnostics and added a bounded connection timeout.
+**How I used Code0:** It inspected the initial repository, proposed a milestone plan and implemented the app/config/server separation, health endpoint, Vite proxy, error middleware and eight foundation tests.
 
-**Independent verification:** I ran all ten foundation tests and the Vite build successfully. I confirmed the MongoDB connection and manually exercised commit and rollback in a live transaction check, separate from automated tests. The browser health page showed the connection through React, Vite, Express and MongoDB. I observed HTTP 502 when the backend was unavailable and recovery when it was restarted.
+Before approving the plan, I made two changes with ChatGPT's assistance:
 
-**Outcome:** A functioning application foundation, predictable errors and isolated test discovery. Foundation verification and documentation were committed as `200c9f9`.
+- Restrict test discovery to `tests/**/*.test.js`. Otherwise, the standalone transaction verification script could accidentally run against the live Atlas database.
+- Use a consistent `{ error: { code, message, details? } }` error response, hide internal server errors and keep artificial testing routes out of the real application.
 
-**Lesson:** Separate application construction from server startup, and distinguish live infrastructure checks from reproducible automated tests.
+**What I verified:** I reviewed the foundation files, added two tests manually (oversized JSON and absence of artificial error routes), and ran all ten tests and the frontend build. I also checked the health endpoint in the browser, observed a 502 when the backend stopped and confirmed recovery when it restarted. Separately, I verified MongoDB transaction commit and rollback and improved the startup diagnostics.
 
-## 3. Authentication: from password login to verified institutional registration
+**Result:** Ten foundation tests passed, the build succeeded and the local frontend communicated with the backend and database.
 
-**Task:** Build authentication and improve account ownership verification without institutional approval or integration.
+**What I learned:** Tests should be isolated from live infrastructure, and predictable error responses make it easier to debug a full-stack application.
 
-**Code0 contribution:** In M2, Code0 implemented the user model, registration validation, password hashing, JWT cookie sessions, protected APIs, profile update, request protections and authentication tests. It identified unsafe invisible/control characters in names and contact fields and a prototype-key validation issue. During A2/A3, it inspected the existing architecture, proposed and implemented the three-step institutional email registration workflow, the email challenge service, single-use proof consumption, verified-account enforcement and the isolated local demo.
+Related commits: `15db03b`, `200c9f9`.
 
-**My decisions (with ChatGPT assistance):**
+## 3. Verified institutional registration, and a bug the tests missed
 
-- Require bcrypt's 72-byte password limit at login as well as registration; avoid leaking own-account fields into ride-member responses.
-- Remove unverified registration completely. Use a fresh database, retain the old development data separately and reject unverified accounts and old sessions without transferring legacy account ownership.
-- Require atomic per-email limits, challenge-version binding for late SMTP failures, retention of rate-limit counters, loopback-only demo, no proof in URLs/logs/storage, and bounded SMTP timeouts. Keep password reset/change and session revocation out of the final submission.
-- Set up the SMTP sender myself, protect credentials in the ignored environment file, confirm SMTP authentication and receive a real test email in my institutional inbox. Generate a separate OTP secret and configure the new database privately.
+**Problem:** The original application accepted unverified email addresses. While testing, I realised that an outsider could register or someone could claim another student's institutional email. Checking the domain alone would not prevent this.
 
-**Code0 implementation and review:** Six-digit random codes are stored as HMACs, expire after five minutes and have a 60-second resend cooldown and attempt limits. Single-use proofs are valid for ten minutes and bound to email and purpose; consuming the proof and creating the verified account happen in one transaction. Code0 fixed an unsupported `$expr` in an upsert filter and a lazy Supertest request in a concurrency test. Its review also found and addressed missing startup challenge indexes, potential SMTP TLS downgrade, a local demo Host validation gap, reliance on device-clock time and the hourly-send-limit UI dead end. The reviewer mode uses fictional accounts, separate per-run secrets and an isolated temporary replica set. Relevant commits include `51ae12b`, `1df7838`, `0c85563`, `8de3543`, `26b2287`, `08b80f3`, `5e7e395` and `fe0f968`.
+**How I used Code0:** It had already implemented the user model, password hashing, JWT cookie sessions and protected APIs. I asked it to inspect that implementation and plan a verified institutional registration flow before writing code.
 
-**Independent verification and BUG-005:**
+Code0's plan included migrating existing accounts. I changed that: I decided to remove unverified registration, use a fresh database without migrating unverified accounts, reject unverified sessions and keep reviewer access in a separate local demo. During planning and review I required atomic hourly limits, protection against delayed SMTP failures, safe retention of rate-limit counters, no registration proofs in URLs or browser storage, bounded SMTP timeouts and a loopback-only demo. Earlier, I also required the bcrypt 72-byte password limit to apply at login, not just registration.
 
-- I ran M2 tests independently (198 passed) and verified the initial register, current-account and logout API flow manually. For A2/A3 I independently ran 496 backend tests and 99 frontend tests with no failures or skips, plus a successful build.
-- Real browser testing showed personal-email login and registration were rejected. A real institutional OTP was accepted, but the final account creation failed with a misleading expiry/used-proof error. The countdowns were also missing or immediately appeared expired.
-- I shared the relevant source files with ChatGPT, which identified a likely mismatch between the registration handlers and the submission guard's wrapped return value. I manually corrected both `sendCode()` and `handleCodeSubmit()` in `client/src/pages/RegisterPage.jsx` to read `guarded.value` rather than the wrapper. The backend security rules and shared guard were unchanged.
-- After the fix, I successfully registered using my institutional email, created a ride, saw it in My Rides, confirmed session persistence after refresh, and logged out and signed in again. I re-ran all 595 existing tests and the production build successfully. The dedicated countdown display was not separately reconfirmed, and no new component-level regression test was added for this bug.
-- I also ran the local demo and manually signed in using fictional accounts, created and discovered a ride, joined it and checked the private view and My Rides. No real student data is needed for the demo.
+Code0 implemented the six-digit OTP challenge, HMAC storage, five-minute expiry, cooldown and attempt limits, and a ten-minute single-use registration proof. Account creation and proof consumption use one transaction. Code0 also implemented the demo and tests. Its review identified missing startup indexes, SMTP TLS downgrade risk, a demo Host validation gap and registration countdown/limit handling problems; these were addressed during the milestone.
 
-**Outcome:** Verified registration and login work in the real institutional environment, and the reviewer demo works locally. Code0's automated backend and helper tests alone had not caught the real registration failure; my manual check and subsequent correction were necessary.
+**What I did and verified:** I configured the SMTP sender, generated separate secrets privately and configured the fresh database. I verified SMTP authentication and received a real test email. I independently ran the suites (198 tests at the earlier authentication milestone; later 496 backend and 99 frontend tests after the institutional upgrade).
 
-**Limitations:** Email ownership is not proof of current enrollment. Password recovery/change and server-side JWT revocation remain unimplemented. Per-IP limits reset on restart; reverse-proxy deployment needs explicit configuration. The security review is not a claim of a complete independent security audit.
+The automated tests passed, but real registration failed after a valid OTP (BUG-005 in `PROGRESS.md`). The UI indicated that the verification proof had expired or been used. Code0 was not involved in fixing this. I shared the relevant source with ChatGPT, which identified that the submit guard returned a wrapper containing `value`, while the registration handlers read fields directly from that wrapper. Following the path across files explained the symptom. `useSubmitGuard` calls `createSubmitGuard()` in `client/src/lib/session.js`, which returns `{ skipped, value }`. `RegisterPage.jsx` read `result.registrationProof` from that wrapper, got `undefined`, and the final step sent no proof. The backend then correctly rejected the registration. The backend wasn't at fault, so I didn't change it.
 
-## 4. Ride membership, concurrency and privacy
+I corrected `sendCode()` and `handleCodeSubmit()` in `client/src/pages/RegisterPage.jsx` to use `guarded.value`, leaving the backend rules unchanged. I then successfully registered using my own institutional inbox, created a ride, confirmed session persistence and signed in again. I also tried the reviewer demo with fictional accounts. I reran all 595 tests and the production build with no failures or skipped tests.
 
-**Task:** Implement safe ride joining, withdrawal, organizer succession and privacy when users act concurrently.
+**Result and limitation:** Institutional registration worked in the real browser workflow. I did not add a dedicated component regression test for the response-unwrapping bug, or separately confirm the countdown display after fixing it. Email verification does not prove current enrolment. Password recovery/change and server-side JWT revocation remain out of scope.
 
-**Code0 contribution:** Code0 planned and implemented the transactional membership service, atomic withdrawal pipeline, serializers and integration tests. The ride creation and joining transactions first increment the student's `scheduleVersion`, serializing competing schedule additions. A conditional ride update checks capacity, current membership, status and a refreshed departure-time check before appending the new member. Withdrawal is a single-document update, uses database `$$NOW` for timing and `$literal` for user-supplied reasons, and derives organizer succession and final-member cancellation from the same change. Relevant commits include `19aa532` and `7c7fec8`.
+**What I learned:** Passing backend and helper tests does not establish that the actual UI is wired correctly. The real registration workflow exposed an issue the automated suite missed.
 
-**My decisions:** I required concurrent integration tests against a replica set rather than mocks alone, consistent timing, atomic organizer succession and cancellation, mandatory withdrawal reasons, and private-data access based on the same ride state as the returned response. I accepted the explicit coordination acknowledgement requirement.
+Related commits: `51ae12b`, `1df7838` (original authentication); `0c85563`, `8de3543`, `26b2287`, `08b80f3`, `70098be`, `5e7e395`, `fe0f968` (verified registration and demo); `e96f96b` (my manual fix).
 
-**Privacy bug and fix:** Code0 found a check-then-reread pattern in `getRideForViewer`: a withdrawal between authorization and a second database read could cause the returned data to represent a different membership state. It changed serialization to use the same document for both decisions and added a regression test forcing the interleaving. Code0 reported confirming the test failed against the temporarily restored old code; I independently ran the corrected suite, not the old-code failure experiment.
+## 4. Handling simultaneous ride requests and protecting private information
 
-**Independent verification:** I ran 385 backend tests with no failures or skips at this milestone. Tests include last-seat races, overlapping commitments, duplicate joins, simultaneous withdrawals and join-versus-withdrawal scenarios. In two browser sessions I created and searched for rides, joined, observed fare and occupancy changes, rejected an overlapping commitment, withdrew and verified private access disappeared, saw organizer succession, cancelled the ride through final-member withdrawal and checked full-ride discovery behavior. I later repeated create/search/join and member privacy checks in the isolated demo after the authentication upgrade.
+**Task:** Make ride joining and withdrawal reliable even when multiple users act at the same time.
 
-**Outcome:** Capacity and membership invariants held in the executed concurrency tests; the major membership workflows worked in browser tests. Concurrency tests are supporting evidence for the transaction design, not proof of all possible interleavings. Former-member history remains deferred, and already delivered private information cannot be recalled.
+**How I used Code0:** I asked it to plan the membership implementation and integration tests. I required the capacity check and write to be atomic, concurrent schedule additions to be serialized, withdrawal timing to use the database clock and organizer succession to be part of the same membership update. I also required tests against an isolated replica set rather than mocks alone.
 
-## 5. Debugging the Explore search crash (BUG-003)
+Code0 implemented create/join transactions that increment a user's `scheduleVersion` before checking overlapping commitments. Joining uses a conditional ride update that checks capacity, membership, status and departure. Withdrawal uses one update pipeline, database `$$NOW` for timing and `$literal` for the reason; it also handles organizer succession and cancellation when the final member leaves.
 
-**Task:** Diagnose a blank-screen failure in the real frontend and fix it without hiding the underlying state mismatch.
+During review, Code0 found a privacy race: membership was checked using one database read, but the response was built from a second read. A withdrawal between those reads could make the response inconsistent with the authorization decision. It changed the code to authorize and serialize from the same document, and reported a regression test failing against the temporarily restored old code. I independently ran the corrected suite, not that old-code experiment.
 
-**How I found it:** In browser testing, I offered a ride as one student and searched for it as another. Clicking Search produced a blank screen; the browser console showed `TypeError: Cannot read properties of undefined (reading 'windowStart') at Results (ExplorePage.jsx:107)`. I also noticed an entirely past search window could be submitted and a redundant Menu button appeared on desktop.
+**What I verified:** I ran the 385 backend tests at this milestone. The integration tests cover final-seat competition, simultaneous overlapping commitments, duplicate joins, concurrent withdrawals and join-versus-withdrawal races. In separate browser sessions, I checked creating and finding rides, joining, fare changes, overlapping-ride rejection, withdrawal, removal of private access, organizer succession and final-member cancellation. I later repeated the basic create/search/join workflow in the reviewer demo.
 
-**Code0 contribution:** Code0 compared the API contract and frontend state and found that the URL had already switched to search mode, while an effect had not yet reset the earlier browse response. The search renderer attempted to read `criteria.windowStart`, which browse results do not contain. It introduced request-keyed results and response-shape validation in `client/src/lib/explore.js`, made the page render only matching responses, rejected fully past search windows and fixed the desktop navigation CSS. It added 14 Explore regression/helper tests and three search-validation tests. Relevant commits: `b6a55df`, `6535ddd`, `f4a01c5`.
+**Result and limitation:** The executed concurrency tests preserved the expected membership and capacity invariants. They do not cover every possible interleaving, and privacy restrictions cannot recall information already delivered to a former member.
 
-**My verification:** I repeated the original two-account search workflow and confirmed the matching ride was displayed rather than a blank screen. Clearing the search also worked; an entirely past date produced an error, and refresh preserved the expected application state. The desktop menu was hidden and the mobile menu was visible in subsequent checks. At that checkpoint I independently ran 385 backend tests, 79 frontend tests and a successful production build. All of those suites continued passing during the later authentication upgrade.
+**What I learned:** Checking a rule before a database write is not enough when another request can change the data. The write itself must enforce the rule, and private responses must be built from the same state used to authorize them.
 
-**Outcome:** The reported search crash was fixed, and the two additional usability defects were corrected. The regression tests exercise the extracted decision logic, not an automated full browser. The final application has 595 independently passing automated tests; real browser checks were necessary to verify the integration.
+Related commits: `19aa532`, `7c7fec8`.
 
-**Lesson:** URL-derived state and fetched data can temporarily disagree. Bind results to the request that produced them, validate the response shape and use real browser workflows to check component integration.
+## 5. Debugging the Explore page
+
+**Problem:** During browser testing, I offered a ride as one student and tried to find it as another. Clicking Search gave a blank screen. The console showed `TypeError: Cannot read properties of undefined (reading 'windowStart')` in `ExplorePage.jsx`.
+
+**How I used Code0:** I asked it to identify the root cause by comparing the backend contract with frontend state, rather than just suppressing the exception. It found that the URL switched to search mode before the effect reset the previous browse response. The search renderer was reading `criteria.windowStart` from a response that did not contain `criteria`.
+
+Code0 introduced request-keyed results and response-shape validation in `client/src/lib/explore.js`, so outdated data is treated as loading rather than displayed in the wrong mode. It added 14 Explore tests. It also fixed two smaller issues I reported: a fully past search window was accepted, and an unnecessary desktop Menu button was visible. Three additional tests cover the past-window validation.
+
+**What I verified:** I repeated the original two-account search workflow and confirmed that the matching ride appeared instead of a blank screen. I checked clearing the search, rejection of an entirely past window and the navigation layout. I independently ran 385 backend tests, 79 frontend tests and the build at this stage. The suites continued to pass after the authentication upgrade.
+
+**Result:** The browser workflow that originally failed worked after the fix. The added tests exercise extracted logic, not an automated React/browser interaction.
+
+**What I learned:** A change in URL state and the arrival of fetched data do not necessarily happen in the same render. Results need to be associated with the request that produced them.
+
+Related commits: `b6a55df`, `6535ddd`, `f4a01c5`.
+
+## My experience using Code0
+
+**What worked well**
+
+- **Repository exploration and planning.** Code0 read the existing code before proposing changes and broke the work into plans with separate tasks (listed in `.code0/tasks/`). Getting a plan first meant I could correct it before any code was written, for example the test-discovery restriction in Activity 2 and dropping account migration in Activity 3.
+- **Tests and debugging.** It wrote most of the test suite, including integration tests against an in-memory replica set. For the Explore crash it traced the root cause instead of guarding against `undefined`.
+- **Security and concurrency review.** Its reviews found real problems in its own code: missing startup indexes, an SMTP TLS downgrade, a DNS-rebinding gap in the demo and the privacy race in Activity 4.
+
+**Problems I ran into**
+
+- **Wrong branch.** When I started the institutional authentication plan, Code0 created its branch from `main`, which only had the Milestone 1 foundation, not from the branch with all the ride and frontend work. Before Code0 switched branches, it had also committed leftover work directly to `main` (`bbf3055`, "Work in progress on main"). I noticed the missing work and reset the new branch to the latest branch before any commits were made on it. The git reflog shows the branch "Created from main" and then "Reset to" the earlier branch five minutes later.
+- **Outdated task progress.** The task checklists didn't always match what had been committed. `.code0/tasks/6b2185e0d7eb80308e132718.md` still shows its only task unchecked, although that work was committed in `7c7fec8`. The A2/A3 docs task in `6b225cf3a25f3964b64b30b6.md` is unchecked even though `fe0f968` exists. I used git history and test runs to check progress, not the checklists.
+- **Tool-call limits.** During the institutional authentication milestone, Code0 reached its daily tool-call limit partway through. Before continuing, I had to check which commits had actually been made and whether the tests still passed.
+- **Passing tests aren't enough.** All 595 tests passed while real registration was broken (Activity 3). The tests covered the backend and the frontend helpers, but not how the registration page used the helper's return value. Only a real registration in the browser exposed it.
+
+**What came from where**
+
+- **Code0:** repository inspection, plans, most of the implementation and tests, its security and PR review agents, and the root-cause analysis in Activities 4 and 5.
+- **ChatGPT:** comparing alternatives during planning, reviewing Code0's plans before I approved them, and diagnosing the registration bug.
+- **Claude Code:** reviewing this documentation against the code before submission.
+- **Me:** the product rules and design decisions, corrections to plans, Atlas and SMTP setup, running the tests myself, browser testing with multiple accounts, and the manual fixes: the `.gitignore`, two foundation tests, database startup diagnostics and the registration fix.
