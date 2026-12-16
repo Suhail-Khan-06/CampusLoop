@@ -138,3 +138,57 @@ Code0 reported 8/8 tests passing and a successful Vite build.
 - **Probabilistic concurrency tests:** they prove the invariants for the interleavings that actually occurred during the runs, not for every possible ordering. The guarantees rest on the conditional writes and the transaction design; the tests give supporting evidence.
 - **Exact boundaries:** the 60-minute and departure boundaries in the database (`$$NOW`) are covered by unit tests of the same rule and by 61 / 59 / 1-minute integration tests, not by an exact-millisecond integration test.
 - **Former-member history:** history for students who left a ride is not implemented (deferred).
+
+## 5. Debugging BUG-003: Explore search crash (DRAFT)
+
+> **Status: draft. Not independently verified.** The fix is implemented and unit-tested, but I have not yet re-run the original browser workflow. This entry will be finalised after I do.
+
+**How it was found:** during my own browser testing I created a ride as Student A:
+- IIIT Kottayam → Kottayam Railway Station
+- 19 Dec 2026, 10:00 IST, 60 minutes, 4 seats, fare ₹1000
+
+As Student B, I searched for it. Clicking Search turned the whole application into a blank screen. The console showed `TypeError: Cannot read properties of undefined (reading 'windowStart') at Results (ExplorePage.jsx:107)`.
+
+**What I asked Code0 to do:**
+- Find the precise root cause instead of hiding the exception with optional chaining.
+- Compare the backend response, the frontend state and `docs/API.md`.
+- Fix the bug with minimal changes and add regression tests.
+- Look into two smaller observations: past search dates were accepted, and a redundant Menu button showed on desktop.
+
+**Root cause found by Code0:**
+- The backend response matched `docs/API.md`: a search returns `{ mode: "search", criteria: { windowStart, windowEnd, … }, rides }`, and browse returns `{ mode: "browse", windowEnd, rides }`.
+- The defect was a stale-render race in `ExplorePage`:
+  1. Clicking Search updates the URL, so the next render already treats the page as a search.
+  2. The stored results are reset to "loading" only by an effect that runs *after* that render. For one render, the page held a "ready" **browse** response.
+  3. `Results` read `data.criteria.windowStart` from a browse response, which has no `criteria`.
+- With no error boundary, React unmounted the whole app. The same mismatch could happen when clearing a search or using back/forward.
+- Optional chaining would have avoided the crash but briefly shown a browse response as search results, so Code0 did not use it as the fix.
+
+**Why the existing tests missed it:** the M6 frontend tests covered only the pure logic in `src/lib/`, not page state transitions. The decision about what to render was inside the component, where no test reached it.
+
+**Fix:**
+- **New pure module `client/src/lib/explore.js`:**
+  - Every stored result carries the key of the request that produced it.
+  - `exploreView()` treats a result from a different request as "loading".
+  - It checks the response against the documented shape and turns an unexpected shape into an error with Retry, never a crash.
+- **`ExplorePage.jsx`:** now renders only through `exploreView()`.
+- **Past searches:** `validateSearch` rejects a search whose whole window (preferred time + flexibility) has already ended. Partly past windows are still allowed.
+- **Menu button:** the desktop rule hiding it was overridden by the general `.btn` rule, which has the same specificity and comes later in the stylesheet. The rule now uses `.navbar .nav-toggle`.
+- **No backend changes.**
+
+**Regression tests (Code0):**
+- **`explore.test.js`, 14 tests.** The key ones recreate the exact crashing state: a ready browse result while the current request is a search must give "loading", never "ready". The reverse case (clearing a search) and malformed responses (missing `criteria`, wrong `mode`, missing `rides`, `null`) are covered too.
+- **`validation.test.js`, 3 new tests:**
+  - A fully past window is rejected with its message.
+  - A window ending exactly now is rejected; one ending a minute later is accepted.
+  - A partly past window is accepted.
+- **Limit:** these tests exercise the extracted decision logic, not the React component itself (there are no component or browser tests). The page wiring is checked by the build and by manual re-testing.
+
+**Results (run by Code0):**
+- `npm --prefix client test`: 79 passed, 0 failed.
+- `npm --prefix client run build`: succeeded.
+- `npm --prefix server test`: 385 passed, 0 failed.
+
+**Still to do:** I will re-run the original workflow in the browser (Student A offers the ride, Student B searches) before this defect is marked independently verified.
+
+**Lesson:** state derived from the URL and state loaded by an effect can disagree for one render. Results should be tied to the request that produced them, and response shapes checked before rendering.
