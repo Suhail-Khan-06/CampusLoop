@@ -7,7 +7,7 @@ Current scope: **campus ride sharing only**. Marketplace and MessCount are defer
 ## P0 requirements
 
 ### Accounts
-1. Email/password registration and authentication with hashed passwords.
+1. Email/password registration (institutional email verified by one-time code) and authentication with hashed passwords.
 2. JWT authentication using httpOnly cookies.
 3. One account type; "organizer" is a contextual role within a ride, not an account type.
 
@@ -45,8 +45,10 @@ Current scope: **campus ride sharing only**. Marketplace and MessCount are defer
 ## Detailed rules
 
 ### Authentication
-- Open registration with email, display name and password.
-- No real institutional identity verification.
+- Registration requires verifying an institutional email at exactly `@iiitkottayam.ac.in` with a 6-digit one-time code (5-minute validity, 60-second resend cooldown, 5 attempts per code, per-email hourly send and verification limits, per-IP limits). A successful verification yields a single-use registration proof (10 minutes, bound to the email and purpose) that is consumed atomically with account creation. The old unverified registration path has been removed.
+- Login and every protected endpoint reject accounts that are not verified institutional accounts, including sessions issued before verification existed.
+- The verified application uses a fresh database. Older development data is preserved separately and is never migrated or deleted automatically.
+- A reviewer demo mode (`npm --prefix server run demo`) runs only on loopback with an in-memory database, fictional accounts and per-run secrets. It is off by default and refuses to start in production.
 - Emails are normalized to lowercase and must be unique.
 - Passwords are hashed with bcryptjs at cost factor 10. Minimum length is 8, and bcrypt's 72-byte input limit is enforced, so longer input is rejected rather than silently truncated.
 - JWT with a 24-hour expiry, sent in an httpOnly cookie with `SameSite=Lax` and `Secure` in production.

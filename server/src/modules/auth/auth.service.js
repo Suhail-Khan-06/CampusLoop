@@ -82,12 +82,13 @@ async function requestRegistrationCode(input, { mailer, clock, otpSecret, mailSe
     }
 
     const accountExists = Boolean(await User.exists({ email }));
+    const issuedAt = clock();
     const issued = await challenges.issueChallenge({
         email,
         purpose: REGISTER,
         sendCode: !accountExists,
         secret: otpSecret,
-        now: clock()
+        now: issuedAt
     });
 
     try {
@@ -101,11 +102,18 @@ async function requestRegistrationCode(input, { mailer, clock, otpSecret, mailSe
         throw new HttpError(503, "EMAIL_DELIVERY_FAILED", "We could not send the email. Please try again.");
     }
 
+    // Relative durations too, so clients with a wrong clock can still count down.
     return {
         message: "If this address can be used to register, a verification code has been sent to it.",
         expiresAt: issued.expiresAt.toISOString(),
-        resendAvailableAt: issued.resendAvailableAt.toISOString()
+        resendAvailableAt: issued.resendAvailableAt.toISOString(),
+        expiresInSeconds: secondsFrom(issuedAt, issued.expiresAt),
+        resendAvailableInSeconds: secondsFrom(issuedAt, issued.resendAvailableAt)
     };
+}
+
+function secondsFrom(from, to) {
+    return Math.max(0, Math.round((to.getTime() - from.getTime()) / 1000));
 }
 
 // ---------- step 2: verify the code ----------
@@ -120,7 +128,11 @@ async function verifyRegistrationCode(input, { clock, otpSecret }) {
     if (!isInstitutionalEmail(email)) throw institutionalEmailRequired();
 
     const { proof, proofExpiresAt } = await challenges.verifyCode({ email, purpose: REGISTER, code, secret: otpSecret, clock });
-    return { registrationProof: proof, proofExpiresAt: proofExpiresAt.toISOString() };
+    return {
+        registrationProof: proof,
+        proofExpiresAt: proofExpiresAt.toISOString(),
+        proofExpiresInSeconds: OTP.proofTtlMs / 1000
+    };
 }
 
 // ---------- step 3: create the account ----------

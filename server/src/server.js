@@ -6,6 +6,7 @@ const { assertValidOtpSecret, parseSmtpConfig } = require("./modules/auth/auth.c
 const { createSmtpMailer } = require("./modules/auth/mailer");
 const { User } = require("./modules/users/user.model");
 const { Ride } = require("./modules/rides/ride.model");
+const { EmailChallenge } = require("./modules/auth/emailChallenge.model");
 
 async function startServer() {
     let mailer;
@@ -26,9 +27,11 @@ async function startServer() {
 
         // Make sure indexes exist before accepting traffic: duplicate-email
         // protection depends on the unique index; ride search and schedule
-        // checks depend on the ride indexes.
+        // checks depend on the ride indexes; OTP cooldowns and limits depend on
+        // the unique (email, purpose) challenge index, and purging on its TTL index.
         await User.createIndexes();
         await Ride.createIndexes();
+        await EmailChallenge.createIndexes();
     } catch (error) {
         console.error("Startup failed:", error.message);
         process.exit(1);

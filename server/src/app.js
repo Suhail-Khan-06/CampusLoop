@@ -14,7 +14,7 @@ const { createRidesRouter } = require("./modules/rides/ride.routes");
 const { createMeRouter } = require("./modules/rides/me.routes");
 const { DEFAULT_MAIL_SEND_TIMEOUT_MS } = require("./modules/auth/auth.config");
 const { createUnavailableMailer } = require("./modules/auth/mailer");
-const { createDemoRouter } = require("./modules/auth/demo");
+const { createDemoRouter, demoHostGuard } = require("./modules/auth/demo");
 
 /**
  * Builds the Express application without connecting to a database or
@@ -53,6 +53,7 @@ function createApp(options = {}) {
     const app = express();
 
     app.disable("x-powered-by");
+    if (config.demoMode) app.use(demoHostGuard); // DNS-rebinding protection (demo only)
     app.use(cookieParser());
     app.use(createRequestGuard(config)); // before parsing any body
     app.use(express.json({ limit: "100kb" }));

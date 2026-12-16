@@ -17,16 +17,24 @@ class MailDeliveryError extends Error {
  * Nodemailer SMTP transport with bounded connection, greeting and socket
  * timeouts. `config` comes from parseSmtpConfig().
  */
-function createSmtpMailer(config) {
-    const transport = nodemailer.createTransport({
+function smtpTransportOptions(config) {
+    return {
         host: config.host,
         port: config.port,
         secure: config.secure,
+        // Without implicit TLS, insist on STARTTLS: if the server does not offer
+        // it (or an attacker strips it), fail instead of sending the password
+        // and the codes in cleartext. Certificate checks stay at their default.
+        requireTLS: !config.secure,
         auth: { user: config.user, pass: config.pass },
         connectionTimeout: 10_000,
         greetingTimeout: 10_000,
         socketTimeout: 15_000
-    });
+    };
+}
+
+function createSmtpMailer(config) {
+    const transport = nodemailer.createTransport(smtpTransportOptions(config));
     return {
         async sendMail({ to, subject, text }) {
             // Address object: Nodemailer encodes the display name safely.
@@ -64,4 +72,4 @@ async function deliver(mailer, message, timeoutMs = DEFAULT_MAIL_SEND_TIMEOUT_MS
     }
 }
 
-module.exports = { MailDeliveryError, createSmtpMailer, createUnavailableMailer, deliver };
+module.exports = { MailDeliveryError, smtpTransportOptions, createSmtpMailer, createUnavailableMailer, deliver };

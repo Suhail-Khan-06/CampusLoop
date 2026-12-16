@@ -7,7 +7,7 @@ const {
     assertValidOtpSecret,
     parseSmtpConfig
 } = require("../../src/modules/auth/auth.config");
-const { MailDeliveryError, createUnavailableMailer, deliver } = require("../../src/modules/auth/mailer");
+const { MailDeliveryError, smtpTransportOptions, createUnavailableMailer, deliver } = require("../../src/modules/auth/mailer");
 const { TEST_JWT_SECRET, TEST_OTP_SECRET } = require("../helpers/testApp");
 
 describe("isInstitutionalEmail (exact domain match)", () => {
@@ -94,6 +94,30 @@ describe("parseSmtpConfig", () => {
             assert.ok(!text.includes(valid.SMTP_USER), "values never appear in problems");
         });
     }
+});
+
+describe("SMTP transport options", () => {
+    const base = { host: "smtp.example.test", port: 587, user: "sender@example.test", pass: "placeholder", fromName: "CampusLoop" };
+
+    test("without implicit TLS, STARTTLS is required (no cleartext downgrade)", () => {
+        const options = smtpTransportOptions({ ...base, secure: false });
+        assert.equal(options.secure, false);
+        assert.equal(options.requireTLS, true);
+        assert.equal(options.tls, undefined); // certificate verification stays at Nodemailer's default
+    });
+
+    test("with implicit TLS (port 465) the connection is TLS from the start", () => {
+        const options = smtpTransportOptions({ ...base, port: 465, secure: true });
+        assert.equal(options.secure, true);
+        assert.equal(options.requireTLS, false);
+    });
+
+    test("connection, greeting and socket timeouts are bounded", () => {
+        const options = smtpTransportOptions({ ...base, secure: false });
+        for (const key of ["connectionTimeout", "greetingTimeout", "socketTimeout"]) {
+            assert.ok(Number.isInteger(options[key]) && options[key] > 0 && options[key] <= 20_000, key);
+        }
+    });
 });
 
 describe("deliver (bounded email sends)", () => {

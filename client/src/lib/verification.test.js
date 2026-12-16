@@ -7,6 +7,7 @@ import {
     validateOtp,
     validateRegistrationDetails,
     secondsUntil,
+    localDeadline,
     formatCountdown,
     registrationErrorStep
 } from "./verification.js";
@@ -81,6 +82,24 @@ describe("countdowns", () => {
         assert.equal(secondsUntil(undefined, new Date(now)), 0);
     });
 
+    test("localDeadline counts server-measured durations on the device clock (wrong device clocks are harmless)", () => {
+        const deviceNow = Date.parse("2026-12-16T10:00:00.000Z");
+        // The device clock is 15 minutes fast: the server's absolute times look already past...
+        const serverExpiry = "2026-12-16T09:50:00.000Z";
+        assert.equal(secondsUntil(serverExpiry, deviceNow), 0);
+        // ...but the duration still gives the full 10 minutes.
+        const deadline = localDeadline(600, serverExpiry, deviceNow);
+        assert.equal(secondsUntil(deadline, deviceNow), 600);
+        assert.equal(secondsUntil(deadline, deviceNow + 599_500), 1);
+        assert.equal(localDeadline(0, null, deviceNow), deviceNow);
+    });
+
+    test("localDeadline falls back to the absolute time, or null", () => {
+        assert.equal(localDeadline(undefined, "2026-12-16T10:01:00.000Z"), Date.parse("2026-12-16T10:01:00.000Z"));
+        assert.equal(localDeadline(-5, "nonsense"), null);
+        assert.equal(localDeadline(Number.NaN, undefined), null);
+    });
+
     test("formatCountdown shows m:ss", () => {
         assert.equal(formatCountdown(300), "5:00");
         assert.equal(formatCountdown(75), "1:15");
@@ -115,7 +134,15 @@ describe("registrationErrorStep", () => {
         const result = registrationErrorStep({ code: "OTP_RESEND_COOLDOWN", message: "Please wait.", details: { retryAfterSeconds: 42 } });
         assert.equal(result.step, null);
         assert.equal(result.retryAfterSeconds, 42);
+        assert.match(result.message, /0:42/);
         assert.equal(registrationErrorStep({ code: "OTP_SEND_LIMIT", message: "x" }).retryAfterSeconds, 0);
+    });
+
+    test("only a resend cooldown means a code may be waiting; the hourly send limit does not", () => {
+        assert.equal(registrationErrorStep({ code: "OTP_RESEND_COOLDOWN", message: "x", details: { retryAfterSeconds: 30 } }).codeMayBePending, true);
+        const limit = registrationErrorStep({ code: "OTP_SEND_LIMIT", message: "Too many codes.", details: { retryAfterSeconds: 1800 } });
+        assert.equal(limit.codeMayBePending, false);
+        assert.match(limit.message, /30:00/);
     });
 
     test("unknown errors fall back to the server message", () => {

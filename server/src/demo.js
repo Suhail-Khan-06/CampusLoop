@@ -41,7 +41,8 @@ async function startDemo() {
     await seedDemoAccounts();
 
     const app = createApp({
-        nodeEnv: "development",
+        // The real NODE_ENV, so createApp's own production guard also applies.
+        nodeEnv: process.env.NODE_ENV || "development",
         demoMode: true,
         jwtSecret: crypto.randomBytes(48).toString("base64url"),
         otpSecret: crypto.randomBytes(48).toString("base64url"),

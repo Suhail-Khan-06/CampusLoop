@@ -12,6 +12,7 @@ const {
     DEMO_ACCOUNTS,
     isLoopbackAddress,
     isDirectLocalRequest,
+    isLoopbackHost,
     seedDemoAccounts
 } = require("../../src/modules/auth/demo");
 const { User } = require("../../src/modules/users/user.model");
@@ -36,6 +37,15 @@ describe("loopback checks (unit)", () => {
 
     test("a remote peer is refused", () => {
         assert.equal(isDirectLocalRequest({ headers: {}, socket: { localAddress: "127.0.0.1", remoteAddress: "10.0.0.7" } }), false);
+    });
+
+    test("only loopback Host names are accepted (DNS rebinding)", () => {
+        for (const h of ["127.0.0.1:5000", "localhost:5000", "LOCALHOST:5173", "localhost", "[::1]:5000", "127.0.0.1"]) {
+            assert.equal(isLoopbackHost(h), true, h);
+        }
+        for (const h of ["evil.example:5000", "localhost.evil.example:5000", "127.0.0.1.nip.io:5000", "192.168.1.10:5000", "", undefined, "[::1"]) {
+            assert.equal(isLoopbackHost(h), false, String(h));
+        }
     });
 
     for (const header of ["forwarded", "x-forwarded-for", "x-forwarded-host", "x-forwarded-proto", "x-real-ip"]) {
@@ -106,6 +116,25 @@ describe("demo mode over HTTP", () => {
             assert.equal(res.status, 403, header);
             assert.equal(res.body.error.code, "DEMO_LOCAL_ONLY");
         }
+    });
+
+    test("a rebinding page (foreign Host with a matching Origin) is refused on every route", async () => {
+        const app = createTestApp({ demoMode: true });
+        const login = await request(app)
+            .post("/api/auth/demo-login")
+            .set("Host", "evil.example:5000")
+            .set("Origin", "http://evil.example:5000")
+            .send({ accountId: "asha" });
+        assert.equal(login.status, 403);
+        assert.equal(login.body.error.code, "DEMO_LOCAL_ONLY");
+        assert.equal(login.headers["set-cookie"], undefined);
+        const options = await request(app).get("/api/auth/options").set("Host", "evil.example:5000");
+        assert.equal(options.status, 403);
+    });
+
+    test("the Host check applies only in demo mode", async () => {
+        const res = await request(createTestApp()).get("/api/auth/options").set("Host", "campusloop.example");
+        assert.equal(res.status, 200);
     });
 
     test("unknown accounts and extra fields are rejected", async () => {

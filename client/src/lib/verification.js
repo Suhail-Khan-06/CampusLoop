@@ -50,12 +50,24 @@ export function validateRegistrationDetails({ displayName, password, contact }) 
     return { errors, ok: Object.keys(errors).length === 0, value };
 }
 
-/** Whole seconds from `now` until the ISO time (never negative; 0 for invalid input). */
-export function secondsUntil(iso, now = Date.now()) {
-    const target = Date.parse(iso ?? "");
-    if (Number.isNaN(target)) return 0;
+/**
+ * A deadline on THIS device's clock: `seconds` (a duration measured by the
+ * server) after `now`, the moment the response arrived. Countdowns built this
+ * way are right even when the device clock is wrong. Falls back to the
+ * server's absolute ISO time when no duration is given.
+ */
+export function localDeadline(seconds, fallbackIso, now = Date.now()) {
+    if (typeof seconds === "number" && Number.isFinite(seconds) && seconds >= 0) return now + seconds * 1000;
+    const absolute = Date.parse(fallbackIso ?? "");
+    return Number.isNaN(absolute) ? null : absolute;
+}
+
+/** Whole seconds from `now` until the target (ms timestamp or ISO string); never negative, 0 for invalid input. */
+export function secondsUntil(target, now = Date.now()) {
+    const targetMs = typeof target === "number" ? target : Date.parse(target ?? "");
+    if (!Number.isFinite(targetMs)) return 0;
     const nowMs = now instanceof Date ? now.getTime() : now;
-    return Math.max(0, Math.ceil((target - nowMs) / 1000));
+    return Math.max(0, Math.ceil((targetMs - nowMs) / 1000));
 }
 
 /** 75 -> "1:15", 5 -> "0:05". */
@@ -92,11 +104,16 @@ export function registrationErrorStep(error) {
         case "OTP_RESEND_COOLDOWN":
         case "OTP_SEND_LIMIT": {
             const retry = error.details?.retryAfterSeconds;
+            const retryAfterSeconds = typeof retry === "number" && retry > 0 ? retry : 0;
+            const when = retryAfterSeconds ? ` You can request another code in ${formatCountdown(retryAfterSeconds)}.` : "";
             return {
                 step: null,
                 clearProof: false,
-                message: error.message,
-                retryAfterSeconds: typeof retry === "number" && retry > 0 ? retry : 0
+                message: `${error.message}${when}`,
+                retryAfterSeconds,
+                // Only a cooldown means a code was sent moments ago and can be entered;
+                // after the hourly limit there may be no usable code at all.
+                codeMayBePending: code === "OTP_RESEND_COOLDOWN"
             };
         }
         case "OTP_INVALID": {

@@ -11,6 +11,7 @@ import {
     INSTITUTIONAL_DOMAIN,
     OTP_LENGTH,
     formatCountdown,
+    localDeadline,
     registrationErrorStep,
     secondsUntil,
     validateInstitutionalEmail,
@@ -47,6 +48,9 @@ export default function RegisterPage() {
     const [step, setStep] = useState("email");
     const [emailInput, setEmailInput] = useState("");
     const [email, setEmail] = useState(""); // the normalised address codes were sent to
+    // Deadlines are ms timestamps on this device's clock, built from durations
+    // the server measured, so a wrong device clock does not break the countdowns.
+    // The server alone decides whether a code or proof has expired.
     const [challenge, setChallenge] = useState(null); // { expiresAt, resendAvailableAt }
     const [code, setCode] = useState("");
     const [proof, setProof] = useState(null); // { token, expiresAt } — memory only
@@ -60,7 +64,7 @@ export default function RegisterPage() {
     const resendIn = secondsUntil(challenge?.resendAvailableAt, now);
     const codeExpiresIn = challenge?.expiresAt ? secondsUntil(challenge.expiresAt, now) : null;
     const proofExpiresIn = proof ? secondsUntil(proof.expiresAt, now) : null;
-    const proofExpired = proof !== null && proofExpiresIn === 0;
+    const proofMayHaveExpired = proof !== null && proofExpiresIn === 0;
 
     function clearMessages() {
         setFieldErrors({});
@@ -87,6 +91,13 @@ export default function RegisterPage() {
                 startOver(registrationErrorStep({ code: "REGISTRATION_PROOF_INVALID" }).message);
                 return;
             }
+            if (fields.email && !onEmailStep) {
+                // The email field is only shown on step 1.
+                setEmailInput(email);
+                startOver();
+                setFieldErrors({ email: fields.email });
+                return;
+            }
             setFieldErrors(fields);
             setError(err.message);
             return;
@@ -103,7 +114,7 @@ export default function RegisterPage() {
             if (err.code !== "OTP_INVALID" || err.details?.attemptsRemaining === 0) setCode("");
         }
         if (outcome.retryAfterSeconds) {
-            const resendAvailableAt = new Date(Date.now() + outcome.retryAfterSeconds * 1000).toISOString();
+            const resendAvailableAt = localDeadline(outcome.retryAfterSeconds);
             setChallenge((c) => ({ expiresAt: c?.expiresAt ?? null, resendAvailableAt }));
         }
         setError(outcome.message);
@@ -115,21 +126,25 @@ export default function RegisterPage() {
             const result = await run(() => auth.requestRegisterCode(address));
             if (result?.skipped) return;
             setEmail(address);
-            setChallenge({ expiresAt: result.expiresAt, resendAvailableAt: result.resendAvailableAt });
+            const receivedAt = Date.now();
+            setChallenge({
+                expiresAt: localDeadline(result.expiresInSeconds, result.expiresAt, receivedAt),
+                resendAvailableAt: localDeadline(result.resendAvailableInSeconds, result.resendAvailableAt, receivedAt)
+            });
             setCode("");
             setProof(null);
             setStep("code");
             setInfo(`If ${address} can be registered, a ${OTP_LENGTH}-digit code is on its way. Check your inbox (and spam folder).`);
         } catch (err) {
             if (isAbortError(err)) return;
-            const cooldown = err.code === "OTP_RESEND_COOLDOWN" || err.code === "OTP_SEND_LIMIT";
-            if (cooldown && step === "email") {
-                // A code was already sent recently to this address: let the user enter it.
+            if (step === "email" && registrationErrorStep(err).codeMayBePending) {
+                // A code was sent to this address moments ago: let the user enter it.
                 setEmail(address);
                 setStep("code");
+                applyError(err);
+                return;
             }
             applyError(err, { onEmailStep: step === "email" });
-            if (err.code === "VALIDATION_ERROR" && err.fields?.email) setStep("email");
         }
     }
 
@@ -156,7 +171,7 @@ export default function RegisterPage() {
         try {
             const result = await run(() => auth.verifyRegisterCode(email, check.code));
             if (result?.skipped) return;
-            setProof({ token: result.registrationProof, expiresAt: result.proofExpiresAt });
+            setProof({ token: result.registrationProof, expiresAt: localDeadline(result.proofExpiresInSeconds, result.proofExpiresAt) });
             setCode("");
             setStep("details");
             setInfo(`${email} is verified. Finish creating your account.`);
@@ -169,7 +184,9 @@ export default function RegisterPage() {
     async function handleDetailsSubmit(event) {
         event.preventDefault();
         clearMessages();
-        if (!proof || proofExpired) {
+        // Even if the local countdown has reached zero, the server decides; if the
+        // proof really expired it answers REGISTRATION_PROOF_INVALID and we start over.
+        if (!proof) {
             startOver(registrationErrorStep({ code: "REGISTRATION_PROOF_INVALID" }).message);
             return;
         }
@@ -275,8 +292,8 @@ export default function RegisterPage() {
                         <p className="muted small">
                             Signing up as <strong>{email}</strong>.
                             {proofExpiresIn !== null &&
-                                (proofExpired
-                                    ? " Your verification has expired; please verify your email again."
+                                (proofMayHaveExpired
+                                    ? " Your verification may have expired. If creating the account fails, verify your email again."
                                     : ` Finish within ${formatCountdown(proofExpiresIn)}.`)}
                         </p>
                         <FormField id="reg-name" label="Display name" hint="Shown to other students." error={fieldErrors.displayName}>
@@ -315,15 +332,9 @@ export default function RegisterPage() {
                             />
                         </FormField>
                         <div className="form-actions">
-                            {proofExpired ? (
-                                <button type="button" className="btn btn-primary btn-block" onClick={() => startOver()}>
-                                    Verify email again
-                                </button>
-                            ) : (
-                                <button type="submit" className="btn btn-primary btn-block" disabled={busy}>
-                                    {busy ? "Creating account…" : "Create account"}
-                                </button>
-                            )}
+                            <button type="submit" className="btn btn-primary btn-block" disabled={busy}>
+                                {busy ? "Creating account…" : "Create account"}
+                            </button>
                         </div>
                         <div className="btn-row" style={{ marginTop: "0.75rem" }}>
                             <button type="button" className="btn btn-sm btn-ghost" disabled={busy} onClick={() => startOver()}>

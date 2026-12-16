@@ -4,7 +4,7 @@ Base path: `/api`. All bodies are JSON.
 
 ## Conventions
 
-- **Session:** the httpOnly cookie `campusloop_session` is set by register/login. The frontend never sees the token; send requests with credentials (same origin via the Vite proxy).
+- **Session:** the httpOnly cookie `campusloop_session` is set by register/login (and by demo-login in local demo mode). The frontend never sees the token; send requests with credentials (same origin via the Vite proxy).
 - **State-changing requests** (`POST`, `PATCH`, `PUT`, `DELETE`) must send `Content-Type: application/json` and come from an allowed origin.
   - Wrong content type: 415 `UNSUPPORTED_MEDIA_TYPE`.
   - Disallowed origin: 403 `FORBIDDEN_ORIGIN`.
@@ -31,13 +31,42 @@ Base path: `/api`. All bodies are JSON.
 
 ## Auth and account
 
+Registration requires proving ownership of an institutional address at exactly `@iiitkottayam.ac.in` (no subdomains). There is no unverified registration path.
+
 | Method | Path | Body | Success |
 |---|---|---|---|
-| POST | `/auth/register` | `{ displayName, email, password, contact? }` | 201 `{ user }` + session cookie. Duplicate email: 409 `EMAIL_TAKEN`. |
-| POST | `/auth/login` | `{ email, password }` | 200 `{ user }` + cookie. Bad credentials: 401 `INVALID_CREDENTIALS` (same response for unknown email and wrong password). |
+| GET | `/auth/options` | — | 200 `{ institutionalDomain, otp: { length, ttlSeconds, resendCooldownSeconds, maxAttempts }, demoMode, demoAccounts? }`. `demoAccounts` (`[{ id, displayName }]`) appears only in local demo mode. |
+| POST | `/auth/register/request-code` | `{ email }` | 202 `{ message, expiresAt, resendAvailableAt, expiresInSeconds, resendAvailableInSeconds }`. The `…InSeconds` durations are measured on the server's clock, so clients should count down from them rather than compare the absolute times with a device clock that may be wrong. Emails a 6-digit code. The response is identical when an account already exists (that owner gets a notice instead of a code). Requesting a new code invalidates the previous one. |
+| POST | `/auth/register/verify-code` | `{ email, code }` | 200 `{ registrationProof, proofExpiresAt, proofExpiresInSeconds }`. The proof is single-use, bound to this email and to registration, and valid for 10 minutes. |
+| POST | `/auth/register` | `{ email, registrationProof, displayName, password, contact? }` | 201 `{ user }` + session cookie. The proof is consumed in the same transaction that creates the account. |
+| POST | `/auth/login` | `{ email, password }` | 200 `{ user }` + cookie. Bad credentials: 401 `INVALID_CREDENTIALS` (same response for unknown email, wrong password and unverified accounts). Non-institutional email: 400 `INSTITUTIONAL_EMAIL_REQUIRED`. |
+| POST | `/auth/demo-login` | `{ accountId }` | **Local demo mode only** (404 otherwise). 200 `{ user }` + cookie. 403 `DEMO_LOCAL_ONLY` unless the request arrives directly on loopback with no forwarding headers. |
 | POST | `/auth/logout` | `{}` | 204. Clears the cookie; does **not** revoke an already-issued token. |
 | GET | `/auth/me` | — | 200 `{ user }` |
 | PATCH | `/users/me` | `{ displayName?, contact? }` (`contact: null` or `""` removes it) | 200 `{ user }` |
+
+Verification rules and errors:
+
+- Codes: 6 digits, valid 5 minutes, at most 5 attempts each, a new code at most every 60 seconds.
+- Per email address, per rolling hour: at most 5 codes sent and 10 verification attempts. A successful verification also uses one unit of the attempt budget (a conservative, documented choice: the budget is reserved before the code is checked).
+- Per IP address: `request-code` 10 per 15 minutes, `verify-code` 30 per 15 minutes (429 `RATE_LIMITED`).
+- Codes, proofs and passwords travel only in JSON bodies, never in URLs, and are never logged. Codes and proofs are stored only as HMACs.
+
+| Status | Code | When |
+|---|---|---|
+| 400 | `INSTITUTIONAL_EMAIL_REQUIRED` | The email is not at exactly `@iiitkottayam.ac.in`. |
+| 429 | `OTP_RESEND_COOLDOWN` | A code was sent less than 60 s ago. `details.retryAfterSeconds`. |
+| 429 | `OTP_SEND_LIMIT` | Hourly send limit reached. `details.retryAfterSeconds`. |
+| 503 | `EMAIL_DELIVERY_FAILED` | The email could not be sent. The code is discarded and the cooldown released, so the user can retry at once. |
+| 503 | `EMAIL_UNAVAILABLE` | The server has no email transport configured. |
+| 400 | `OTP_INVALID` | Wrong code, or no active code. `details.attemptsRemaining` when known. |
+| 400 | `OTP_EXPIRED` | The code is older than 5 minutes. |
+| 429 | `OTP_ATTEMPTS_EXCEEDED` | 5 wrong attempts on this code; request a new one. |
+| 429 | `OTP_VERIFY_LIMIT` | Hourly verification budget used. `details.retryAfterSeconds`. |
+| 400 | `REGISTRATION_PROOF_INVALID` | The proof is missing, wrong, expired, already used, or for another email. |
+| 409 | `EMAIL_TAKEN` | An account already exists. |
+
+Only verified institutional accounts can sign in or use protected endpoints; any other account (including one with a previously issued session cookie) gets 401.
 
 `user` (own account only) has this shape:
 

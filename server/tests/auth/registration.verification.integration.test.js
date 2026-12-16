@@ -65,6 +65,7 @@ describe("happy path", () => {
         assert.equal(registered.status, 201);
         assert.equal(registered.body.user.email, EMAIL);
         assert.equal("emailVerifiedAt" in registered.body.user, false, "internal field not exposed");
+        assert.equal(verified.body.proofExpiresInSeconds, OTP.proofTtlMs / 1000);
 
         const stored = await User.findOne({ email: EMAIL }).lean();
         assert.ok(stored.emailVerifiedAt instanceof Date);
@@ -72,6 +73,18 @@ describe("happy path", () => {
 
         const me = await request(app).get("/api/auth/me").set("Cookie", sessionCookieHeader(getSessionToken(registered)));
         assert.equal(me.status, 200);
+    });
+});
+
+describe("relative durations (clients with a wrong clock)", () => {
+    test("request-code returns durations measured on the server's clock, whatever the client's clock says", async () => {
+        const clock = createFakeClock(new Date("2030-01-01T00:00:00Z")); // far from the real time
+        const app = createTestApp({ clock });
+        const res = await requestCode(app);
+        assert.equal(res.status, 202);
+        assert.equal(res.body.expiresInSeconds, OTP.ttlMs / 1000);
+        assert.equal(res.body.resendAvailableInSeconds, OTP.resendCooldownMs / 1000);
+        assert.equal(Date.parse(res.body.expiresAt) - clock().getTime(), OTP.ttlMs);
     });
 });
 
@@ -232,7 +245,7 @@ describe("proof misuse", () => {
         assert.equal((await registerWith(app, proof)).status, 201, "the proof still works for its own address");
     });
 
-    test("a proof is bound to the registration purpose", async () => {
+    test("the HTTP flow records its challenge under the registration purpose", async () => {
         const app = createTestApp();
         await obtainRegistrationProof(app, EMAIL);
         const doc = await EmailChallenge.collection.findOne({ email: EMAIL });

@@ -8,6 +8,11 @@
 //   checks the connection's LOCAL address and refuses any request carrying
 //   proxy forwarding headers, so a reverse proxy cannot make a remote request
 //   look local. `trust proxy` is never enabled, and req.ip is not used.
+// - Every request must name a loopback Host (DNS-rebinding protection).
+// - Limit: a proxy that adds no forwarding headers (the Vite dev proxy) makes
+//   its clients look local. `npm --prefix client run demo` therefore binds
+//   Vite to 127.0.0.1; do not expose the dev server (e.g. `--host`) while the
+//   demo API is running.
 // - Demo users are rejected by requireAuth whenever demo mode is off.
 
 const crypto = require("node:crypto");
@@ -53,6 +58,27 @@ function isDirectLocalRequest(req) {
     return isLoopbackAddress(req.socket?.localAddress) && isLoopbackAddress(req.socket?.remoteAddress);
 }
 
+/** Host header names a loopback host: 127.x, localhost or [::1], any port. */
+function isLoopbackHost(hostHeader) {
+    if (typeof hostHeader !== "string" || hostHeader.length === 0) return false;
+    const host = hostHeader.toLowerCase();
+    const name = host.startsWith("[") ? host.slice(1, host.indexOf("]")) : host.split(":")[0];
+    return name === "localhost" || isLoopbackAddress(name);
+}
+
+/**
+ * Demo mode only, before every route: refuse requests whose Host is not a
+ * loopback name. This defeats DNS rebinding, where a web page on an attacker's
+ * domain re-points that domain at 127.0.0.1 and calls the demo API with a
+ * matching Origin (the socket would then look local).
+ */
+function demoHostGuard(req, res, next) {
+    if (!isLoopbackHost(req.headers.host)) {
+        return next(new HttpError(403, "DEMO_LOCAL_ONLY", "The demo server only answers requests addressed to localhost or 127.0.0.1."));
+    }
+    next();
+}
+
 /** Creates the fictional accounts if they do not exist (demo database only). */
 async function seedDemoAccounts() {
     for (const account of DEMO_ACCOUNTS) {
@@ -91,6 +117,8 @@ module.exports = {
     DEMO_ORIGINS,
     isLoopbackAddress,
     isDirectLocalRequest,
+    isLoopbackHost,
+    demoHostGuard,
     seedDemoAccounts,
     createDemoRouter
 };

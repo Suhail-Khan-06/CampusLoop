@@ -199,7 +199,61 @@ Known limitations:
   - `npm --prefix server test`: 385 passed, 0 failed.
   - No backend changes.
 
+### Institutional authentication upgrade — A2 (backend) and A3 (frontend)
+
+- **Status:** implemented by Code-Zero on branch `code0/c-users-vetha-code0-plans-campusloop-institutional-auth`. **Awaiting the developer's independent verification.** A4 (forgot/change password) has not started.
+- **Decisions (developer):** the old unverified registration is removed. The verified app uses a fresh database, and old data is preserved separately with no automatic migration or deletion. Unverified accounts are rejected everywhere, including existing sessions. Demo accounts exist only in an isolated, explicitly enabled local mode.
+- **Backend:**
+  - New endpoints: `GET /api/auth/options`, `POST /api/auth/register/request-code`, `POST /api/auth/register/verify-code`. `POST /api/auth/register` now requires a registration proof.
+  - `EmailChallenge` model and service.
+    - Codes come from `crypto.randomInt` and are stored as HMACs with a separate `OTP_SECRET`.
+    - Hourly limits are reserved atomically, and every update is bound to the challenge id.
+    - The verified state is re-checked when the proof is issued.
+    - Purge times never fall before a rate-limit window ends.
+  - The mailer has connection, greeting and socket timeouts plus an overall 20 s send cap.
+  - SMTP settings are validated at startup; error messages name variables, never values.
+  - `requireAuth` and login reject unverified and non-institutional accounts.
+- **Frontend:**
+  - The registration page has three steps (email → code → details). It shows resend and expiry countdowns, prevents duplicate submits, and recovers from delivery failures and expired or used proofs.
+  - The proof is held only in memory (React state).
+  - Demo sign-in panel, shown only when the server reports demo mode.
+- **Demo mode:**
+  - Run `npm --prefix server run demo` and `npm --prefix client run demo`.
+  - Both bind to 127.0.0.1. It uses an in-memory MongoDB, per-run secrets, three fictional accounts and no email.
+  - It refuses to start with `NODE_ENV=production`.
+- **Tests:** a fake mailer and a fake clock; no real email is sent.
+  - `npm --prefix server test`: **496 passed, 0 failed** (96 suites; was 385).
+  - `npm --prefix client test`: **99 passed, 0 failed** (was 79).
+  - Client build succeeded.
+  - Ride fixtures now register through the verified flow. Ride assertions are unchanged, except that the "no emails leak" checks look for the new institutional addresses.
+- **Security review (Code-Zero's security reviewer agent):** no critical or high findings. Three medium/low findings were confirmed and fixed, with regression tests:
+  1. The production server now builds the email-challenge indexes before accepting traffic. Cooldowns and limits depend on the unique index, and purging on the TTL index.
+  2. SMTP without implicit TLS now requires STARTTLS (`requireTLS`), so a network attacker cannot downgrade to cleartext.
+  3. In demo mode, requests whose `Host` is not localhost or 127.0.0.1 are refused, which blocks DNS rebinding.
+  Accepted as they are: "account exists" notices are capped by the same limits; rate limiters key on the connection IP (see limitations).
+- **PR review (Code-Zero's PR reviewer agent):** no blocking issues. Fixed:
+  - Countdowns now use durations measured on the server (`expiresInSeconds`, `resendAvailableInSeconds`, `proofExpiresInSeconds`), so a wrong device clock cannot block registration. The server alone decides that a proof has expired.
+  - Hitting the hourly send limit keeps the user on the email step with the retry time, instead of sending them to a code step with no usable code.
+  - An email error on a later step returns to the email field.
+  - The demo passes the real `NODE_ENV` to `createApp`, and a test name was corrected.
+  - The README now has setup and demo instructions.
+  Accepted: the concurrent-registration test now races one shared proof (one 201, the rest 400), since only one live proof exists per email; the 409 path is tested without concurrency.
+- **Developer actions before running against Atlas:**
+  1. Add `OTP_SECRET` to `server/.env`. It must differ from `JWT_SECRET`.
+  2. Point `MONGODB_URI` at a new database name.
+  3. Check the SMTP variables.
+- **Known limitations:**
+  - Real email delivery and browser behaviour have **not** been verified by Code-Zero.
+  - Per-IP limits are in memory, so they are per process and reset on restart. They key on the connection IP with `trust proxy` off. Behind a reverse proxy, every client would share one budget until `trust proxy` is set to the exact hop count (this was the case before this change too).
+  - A successful verification also uses one unit of the hourly verification budget, because the budget is reserved before the code is checked.
+  - Demo mode needs the server's devDependencies and downloads a MongoDB binary on first run.
+  - The registration page has no automated UI tests; only its helpers in `src/lib/` are tested.
+  - If a registration response is lost after the server created the account, the retry says to verify again even though the account exists. Signing in works.
+  - Demo mode trusts the Vite proxy (which adds no forwarding headers). Do not expose the dev server with `--host` while the demo runs.
+  - Logout still does not revoke issued tokens; session versioning is part of A4.
+
 ## Pending
+- **Developer verification of A2/A3** (registration with a real institutional inbox, and the demo mode), then A4: forgot/change password.
 - **Developer re-test of BUG-003** (original workflow: Student A offers a ride, Student B searches for it).
 - **Developer verification of Milestone 6:** manual two-browser check of the full ride workflow.
 - **Milestone 7 — Submission readiness:** end-to-end checks, documentation and final review.

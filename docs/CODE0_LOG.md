@@ -192,3 +192,61 @@ As Student B, I searched for it. Clicking Search turned the whole application in
 **Still to do:** I will re-run the original workflow in the browser (Student A offers the ride, Student B searches) before this defect is marked independently verified.
 
 **Lesson:** state derived from the URL and state loaded by an effect can disagree for one render. Results should be tied to the request that produced them, and response shapes checked before rendering.
+
+## 6. Institutional email verification (A2 + A3) (DRAFT)
+
+> **Status: draft. Not independently verified.** Implemented and tested by Code0 with a fake mailer. I have not yet registered with a real institutional inbox or checked the pages and demo mode in a browser.
+
+**Why:** registration was open to any email address, so nothing tied an account to an IIIT Kottayam student.
+
+**How I worked with Code0:**
+- I asked Code0 to inspect the existing auth architecture and plan before writing code.
+- It asked me the migration questions it could not answer from the code. I decided:
+  - remove unverified registration entirely
+  - use a fresh database and keep the old one untouched
+  - no legacy account claiming
+  - reject unverified accounts everywhere, including existing sessions
+  - demo accounts only in an isolated local mode
+- Before implementation I added seven binding security clarifications to the plan:
+  1. atomic hourly limits
+  2. challenge-version binding against delayed SMTP failures
+  3. purge times that cannot drop rate-limit counters
+  4. a loopback-only demo
+  5. no proofs in URLs, logs or browser storage
+  6. SMTP timeouts
+  7. atomic password changes for A4
+- I stopped the run twice when the work branch started from the wrong commit, and reset it before continuing.
+
+**What Code0 built:**
+- **Three-step registration** (email → 6-digit code → details).
+  - Codes are stored only as HMACs.
+  - Single-use, email-bound registration proofs are consumed in the same transaction that creates the account.
+  - The "request code" response is identical whether or not an account exists.
+- **Login and `requireAuth`** reject any account that is not a verified institutional account.
+- **A local demo mode** with fictional accounts, an in-memory database and per-run secrets. It is bound to 127.0.0.1 and refuses to run in production.
+
+**Problems found during implementation (Code0):**
+- MongoDB rejects `$expr` in an upsert filter. The atomic "send a code" update was rewritten with plain query operators.
+- The test for a delayed SMTP failure initially proved nothing: supertest requests are lazy, so the slow request never started. The test was fixed to start it first.
+
+**Tests (Code0):**
+- 111 new server tests, covering:
+  - expiry, cooldowns, attempt limits and hourly limits, including concurrent requests
+  - replay, wrong email and wrong purpose
+  - delayed SMTP failure
+  - unverified sessions
+  - demo-mode restrictions
+- 20 new client tests, including a check that codes and proofs never appear in request URLs.
+- **Security review:** Code0's security reviewer found no critical or high issues. Three were confirmed and fixed:
+  - email-challenge indexes not built at startup
+  - STARTTLS downgrade
+  - DNS rebinding against the demo server
+- **PR review:** Code0's PR reviewer found two real registration-page bugs, both fixed:
+  - countdowns trusted the device clock, so a fast clock could block registration
+  - the hourly send limit led to a code step with no usable code
+- Results: `npm --prefix server test` 496 passed; `npm --prefix client test` 99 passed; client build succeeded.
+
+**Still to do:**
+- Register with a real `@iiitkottayam.ac.in` inbox against a fresh database.
+- Try the demo mode on my machine.
+- A4 (forgot and change password) starts only after that.
