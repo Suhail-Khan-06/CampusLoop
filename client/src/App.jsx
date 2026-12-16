@@ -1,18 +1,32 @@
-import HealthStatus from "./components/HealthStatus.jsx";
+import { BrowserRouter, Navigate, Route, Routes } from "react-router";
+import { AuthProvider } from "./auth/AuthContext.jsx";
+import { GuestOnly, RequireAuth } from "./auth/RequireAuth.jsx";
+import { AuthLayout, Layout } from "./components/Layout.jsx";
+import LoginPage from "./pages/LoginPage.jsx";
+import RegisterPage from "./pages/RegisterPage.jsx";
+import ProfilePage from "./pages/ProfilePage.jsx";
+import NotFoundPage from "./pages/NotFoundPage.jsx";
 
 export default function App() {
     return (
-        <div className="app">
-            <header className="app-header">
-                <h1 className="brand">CampusLoop</h1>
-                <p className="tagline">Find co-travellers to and from IIIT Kottayam.</p>
-            </header>
-
-            <main className="app-main">
-                <HealthStatus />
-            </main>
-
-            <footer className="app-footer">Milestone 1 · Application foundation</footer>
-        </div>
+        <BrowserRouter>
+            <AuthProvider>
+                <Routes>
+                    <Route element={<GuestOnly />}>
+                        <Route element={<AuthLayout />}>
+                            <Route path="/login" element={<LoginPage />} />
+                            <Route path="/register" element={<RegisterPage />} />
+                        </Route>
+                    </Route>
+                    <Route element={<RequireAuth />}>
+                        <Route element={<Layout />}>
+                            <Route index element={<Navigate to="/profile" replace />} />
+                            <Route path="/profile" element={<ProfilePage />} />
+                            <Route path="*" element={<NotFoundPage />} />
+                        </Route>
+                    </Route>
+                </Routes>
+            </AuthProvider>
+        </BrowserRouter>
     );
 }
