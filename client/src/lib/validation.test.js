@@ -109,6 +109,32 @@ describe("search form", () => {
         const missing = validateSearch({ origin: { id: "" }, destination: { id: "" }, preferredLocal: "" }, ctx);
         assert.deepEqual(Object.keys(missing.errors).sort(), ["destination", "origin", "preferredTime"]);
     });
+
+    // ctx.now is 2026-12-20 09:30 IST.
+    const route = { origin: { id: "iiit-kottayam" }, destination: { id: "kottayam-railway-station" } };
+
+    test("a window that has entirely ended is rejected with a clear message", () => {
+        // 08:00 IST ± 60 min ends at 09:00 IST, before now.
+        const past = validateSearch({ ...route, preferredLocal: "2026-12-20T08:00", flexibility: "60" }, ctx);
+        assert.equal(past.ok, false);
+        assert.equal(past.errors.preferredTime, "That time is already past, even allowing ±60 minutes flexibility. Choose a later time (IST).");
+        // A date days ago is rejected too.
+        assert.equal(validateSearch({ ...route, preferredLocal: "2026-12-01T10:00", flexibility: "240" }, ctx).ok, false);
+    });
+
+    test("boundary: a window ending exactly now is rejected; one ending a minute later is accepted", () => {
+        // 08:30 IST + 60 min = 09:30 IST = now.
+        assert.equal(validateSearch({ ...route, preferredLocal: "2026-12-20T08:30", flexibility: "60" }, ctx).ok, false);
+        assert.equal(validateSearch({ ...route, preferredLocal: "2026-12-20T08:31", flexibility: "60" }, ctx).ok, true);
+    });
+
+    test("a partly past window is allowed, and wider flexibility can keep it open", () => {
+        // 09:00 IST ± 60 min runs until 10:00 IST.
+        assert.equal(validateSearch({ ...route, preferredLocal: "2026-12-20T09:00", flexibility: "60" }, ctx).ok, true);
+        // 07:00 IST: ± 120 min ends at 09:00 (past), ± 240 min ends at 11:00 (open).
+        assert.equal(validateSearch({ ...route, preferredLocal: "2026-12-20T07:00", flexibility: "120" }, ctx).ok, false);
+        assert.equal(validateSearch({ ...route, preferredLocal: "2026-12-20T07:00", flexibility: "240" }, ctx).ok, true);
+    });
 });
 
 describe("offer-a-ride form", () => {

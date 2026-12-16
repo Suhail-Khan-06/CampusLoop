@@ -108,7 +108,8 @@
 }
 
 @media (min-width: 760px) {
-    .nav-toggle {
+    /* .navbar prefix: must outrank .btn { display: inline-flex }, which comes later in this file. */
+    .navbar .nav-toggle {
         display: none;
     }
 

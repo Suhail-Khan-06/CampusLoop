@@ -6,6 +6,7 @@ import { RideCard } from "../components/RideBits.jsx";
 import { EmptyState, ErrorState, LoadingState, Notice } from "../components/States.jsx";
 import { useLocations } from "../hooks/useLocations.js";
 import { isAbortError } from "../lib/api.js";
+import { exploreRequestKey, exploreView } from "../lib/explore.js";
 import { rides as ridesApi } from "../lib/endpoints.js";
 import { dateToIstLocal, formatIst } from "../lib/time.js";
 import { DEFAULT_FLEXIBILITY, FLEXIBILITY_OPTIONS, validateSearch } from "../lib/validation.js";
@@ -97,21 +98,22 @@ function SearchForm({ locations, campusId, guidance, query, onSearch, onClear, s
     );
 }
 
-function Results({ results, searching, onRetry }) {
-    if (results.status === "loading") return <LoadingState label={searching ? "Searching rides…" : "Loading upcoming rides…"} />;
-    if (results.status === "error") return <ErrorState error={results.error} onRetry={onRetry} title={searching ? "Search failed" : "Could not load rides"} />;
+function Results({ view, searching, onRetry }) {
+    if (view.kind === "loading") return <LoadingState label={searching ? "Searching rides…" : "Loading upcoming rides…"} />;
+    if (view.kind === "error" || view.kind === "invalid") {
+        return <ErrorState error={view.error} onRetry={onRetry} title={searching ? "Search failed" : "Could not load rides"} />;
+    }
 
-    const { data } = results;
     const heading = searching ? "Matching rides" : "Upcoming rides (next 7 days)";
     const description = searching
-        ? `Available rides on this route departing between ${formatIst(data.criteria.windowStart)} and ${formatIst(data.criteria.windowEnd)}, closest to your preferred time first.`
-        : `Active rides departing before ${formatIst(data.windowEnd)}, soonest first. Full rides are shown too.`;
+        ? `Available rides on this route departing between ${formatIst(view.windowStart)} and ${formatIst(view.windowEnd)}, closest to your preferred time first.`
+        : `Active rides departing before ${formatIst(view.windowEnd)}, soonest first. Full rides are shown too.`;
 
     return (
         <section className="section" aria-live="polite">
             <h2>{heading}</h2>
             <p className="muted small">{description}</p>
-            {data.rides.length === 0 ? (
+            {view.rides.length === 0 ? (
                 <EmptyState
                     title={searching ? "No matching rides" : "No upcoming rides yet"}
                     action={
@@ -126,7 +128,7 @@ function Results({ results, searching, onRetry }) {
                 </EmptyState>
             ) : (
                 <ul className="ride-list">
-                    {data.rides.map((ride) => (
+                    {view.rides.map((ride) => (
                         <li key={ride.id}>
                             <RideCard ride={ride} />
                         </li>
@@ -141,7 +143,8 @@ export default function ExplorePage() {
     const locs = useLocations();
     const [searchParams, setSearchParams] = useSearchParams();
     const [reload, setReload] = useState(0);
-    const [results, setResults] = useState({ status: "loading" });
+    // Each stored result remembers which request produced it (see lib/explore.js).
+    const [results, setResults] = useState({ key: null, status: "loading" });
 
     // Only the known search keys are forwarded to the API.
     const queryString = useMemo(() => {
@@ -150,18 +153,20 @@ export default function ExplorePage() {
         return query.toString();
     }, [searchParams]);
     const searching = queryString !== "";
+    const requestKey = exploreRequestKey(queryString);
+    const view = exploreView(results, requestKey);
 
     useEffect(() => {
         const controller = new AbortController();
-        setResults({ status: "loading" });
+        setResults({ key: requestKey, status: "loading" });
         const request = searching ? ridesApi.search(new URLSearchParams(queryString), controller.signal) : ridesApi.browse(controller.signal);
         request
-            .then((data) => setResults({ status: "ready", data }))
+            .then((data) => setResults({ key: requestKey, status: "ready", data }))
             .catch((error) => {
-                if (!isAbortError(error)) setResults({ status: "error", error });
+                if (!isAbortError(error)) setResults({ key: requestKey, status: "error", error });
             });
         return () => controller.abort();
-    }, [queryString, searching, reload]);
+    }, [queryString, searching, requestKey, reload]);
 
     return (
         <>
@@ -185,10 +190,10 @@ export default function ExplorePage() {
                 />
             )}
 
-            {searching && results.status === "error" && results.error.code === "VALIDATION_ERROR" && (
+            {searching && view.kind === "error" && view.error?.code === "VALIDATION_ERROR" && (
                 <Notice tone="warning">The search link contains invalid values. Adjust the search or clear it to browse.</Notice>
             )}
-            <Results results={results} searching={searching} onRetry={() => setReload((n) => n + 1)} />
+            <Results view={view} searching={searching} onRetry={() => setReload((n) => n + 1)} />
         </>
     );
 }

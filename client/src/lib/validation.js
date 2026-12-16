@@ -156,7 +156,7 @@ function checkRoute(origin, destination, campusId, errors) {
 // ---------- search ----------
 
 /** @returns {{ ok, errors, params?: URLSearchParams }} */
-export function validateSearch({ origin, destination, preferredLocal, flexibility }, { locations, campusId }) {
+export function validateSearch({ origin, destination, preferredLocal, flexibility }, { locations, campusId, now = new Date() }) {
     const errors = {};
     const o = resolveLocationChoice(origin, locations);
     const d = resolveLocationChoice(destination, locations);
@@ -167,6 +167,14 @@ export function validateSearch({ origin, destination, preferredLocal, flexibilit
     if (!preferredTime) errors.preferredTime = "Choose a preferred date and time (IST).";
     const flex = Number(flexibility ?? DEFAULT_FLEXIBILITY);
     if (!FLEXIBILITY_OPTIONS.includes(flex)) errors.flexibility = "Choose a flexibility option.";
+    // The backend never returns departed rides, so a window that has entirely
+    // ended can never match. A window that is only partly past is still useful.
+    if (preferredTime && !errors.flexibility) {
+        const windowEnd = Date.parse(preferredTime) + flex * 60_000;
+        if (windowEnd <= now.getTime()) {
+            errors.preferredTime = `That time is already past, even allowing ±${flex} minutes flexibility. Choose a later time (IST).`;
+        }
+    }
     if (hasErrors(errors)) return { ok: false, errors };
     const params = new URLSearchParams({
         origin: o.apiValue,
