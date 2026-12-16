@@ -88,3 +88,53 @@ Code0 reported 8/8 tests passing and a successful Vite build.
 - No server-side JWT revocation: logout clears the browser cookie, but a copied token stays valid until it expires (24 hours). A test documents this.
 - Rate-limit counts are kept in memory per process and reset on restart. Behind a production reverse proxy, `trust proxy` must be configured.
 - No password reset, social login or account deletion (out of scope for P0).
+
+## 4. Ride membership, concurrency and privacy (Milestone 4B + 5)
+
+**Who wrote what:** Code0 planned and generated the Milestone 4B + 5 code, tests and `docs/API.md`. I did not write that code myself. My part was reviewing the plan, requiring corrections before approval, and running the full test suite independently. ChatGPT assisted me in reviewing the plan.
+
+**Transactional join (`POST /api/rides/:id/join`):**
+- The join runs inside one MongoDB transaction.
+- The first write bumps the student's `scheduleVersion`. That forces a student's concurrent create and join requests to run one at a time, so two overlapping commitments cannot both pass the overlap check.
+- After the diagnostic checks (not found, cancelled, departed, already a member, full, schedule overlap), the time is refreshed and ONE conditional `findOneAndUpdate` adds the member.
+  - Its filter repeats every guard: the ride is active, departure is later than `$$NOW`, the student is not already a member, and a seat is free.
+  - If anything changed between the checks and the write, the update matches nothing. The transaction then aborts and nothing is saved.
+- **Code0's own addition (disclosed):** the join body must be exactly `{ "acknowledgeCoordinationOnly": true }`. This records that joining is a coordination commitment between students, not a taxi booking.
+
+**Atomic withdrawal (`POST /api/rides/:id/leave`):**
+- Withdrawal changes only the ride document, so it is ONE single-document update pipeline instead of a transaction.
+- **Timing:** `$$NOW` (the database server's clock) is used both in the filter, which rejects withdrawal at or after departure, and inside the pipeline, which sets the late flag (60 minutes or less before departure) and the timestamps. There is no gap between reading the time and writing.
+- **Reason:** stored with `$literal`, so text that looks like a database expression is saved as plain text. A test covers this.
+- **Membership changes, in the same write:**
+  - When the organizer leaves, the earliest remaining member becomes organizer.
+  - When the last member leaves, the ride is cancelled with an empty member list and cancellation details.
+
+**Concurrency safeguards and tests:**
+- **Scenarios:** many students competing for the final seat, one student joining two overlapping rides at once, create vs join, duplicate joins, simultaneous withdrawals, join vs final-member withdrawal, and join vs organizer withdrawal.
+- **Approach:** the tests run each race several times against the isolated `MongoMemoryReplSet`.
+- **Invariants asserted on the final database state:**
+  - never more members than seats
+  - never a duplicate member
+  - never an active ride without members, or a cancelled ride with members
+  - the organizer is always the earliest remaining member
+
+**Privacy race found by Code0:**
+- **The bug:** while reviewing ride details, Code0 found that `getRideForViewer` checked membership on one read of the ride and then built the response from a second read. A withdrawal saved between the two reads could produce a response built from a different ride state than the one that was authorized.
+- **The fix:** `presentRide()` now decides access and builds the response from the same ride document, in ride details, create, join and My Rides.
+- **Regression test:** it forces a withdrawal between the read and the response. It was confirmed to **fail** against the old check-then-re-read code (temporarily restored), and to pass with the fix.
+- **Limit of the fix:** it does not take back information already sent to a former member, or a response already on its way.
+
+**Human review (with ChatGPT assistance):** before approval I required:
+- `$$NOW` for withdrawal timing, and a refreshed time for the join's final write
+- authorization and serialization from the same ride state
+- the privacy regression test
+- documentation of the join body, including the acknowledgement
+
+**My independent verification:**
+- I ran the full backend suite myself: **385 passed, 0 failed, 0 skipped (71 suites)**.
+- I have **not** yet verified the complete ride workflow by hand (create, join, withdraw, My Rides) in the running application. That is planned after the Milestone 6 frontend.
+
+**Known limitations:**
+- **Probabilistic concurrency tests:** they prove the invariants for the interleavings that actually occurred during the runs, not for every possible ordering. The guarantees rest on the conditional writes and the transaction design; the tests give supporting evidence.
+- **Exact boundaries:** the 60-minute and departure boundaries in the database (`$$NOW`) are covered by unit tests of the same rule and by 61 / 59 / 1-minute integration tests, not by an exact-millisecond integration test.
+- **Former-member history:** history for students who left a ride is not implemented (deferred).

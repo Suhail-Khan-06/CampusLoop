@@ -65,10 +65,8 @@ Known limitations: no server-side JWT revocation; rate-limit counts are per proc
 - `GET /api/rides` search and 7-day browse, and `GET /api/rides/:id` with backend-enforced public/private views and fare shares.
 - Automated run at implementation time: **321 passed, 0 failed**.
 
-## Current
-
 ### Milestone 4B + 5 — Ride membership, privacy, fare and My Rides
-**Status:** implemented and tested by Code-Zero. **Not yet independently verified** by the developer.
+**Status:** implemented and committed (`7c7fec8`). The developer independently ran the full backend suite: **385 passed, 0 failed, 0 skipped (71 suites)**. The complete ride workflow has **not** yet been verified manually in a browser.
 
 Delivered:
 - **`POST /api/rides/:id/join`:** direct join in one MongoDB transaction.
@@ -90,8 +88,8 @@ Delivered:
 - **`GET /api/me/rides?view=upcoming|past`:** current memberships only. Upcoming is soonest first; past is departure ≤ now, most recent first. Never marked "completed".
 - **`docs/API.md`:** request and response formats for frontend integration.
 
-Verification (run by Code-Zero, not yet by the developer):
-- `npm --prefix server test`: **385 passed, 0 failed, 0 skipped** (71 suites). That is the previous 321 plus 64 new tests in:
+Verification:
+- `npm --prefix server test`: **385 passed, 0 failed, 0 skipped** (71 suites), first run by Code-Zero and then independently by the developer. That is the previous 321 plus 64 new tests in:
   - `tests/rides/ride.membership.unit.test.js`: late-withdrawal boundaries 61 / 60 / 59 / 1 / 0 / −1 minutes; join, reason and query validation.
   - `tests/rides/rides.join.integration.test.js`
   - `tests/rides/rides.leave.integration.test.js`: includes the privacy regression test.
@@ -104,6 +102,79 @@ Known limitations:
 - The exact 60-minute and departure boundaries in the database (`$$NOW`) are covered by unit tests of the same rule and by 61 / 59 / 1-minute integration tests, not by an exact-millisecond integration test.
 - Former-member ride history is not implemented (deferred).
 
+## Current
+
+### Milestone 6 — Functional React frontend
+**Status:** implemented by Code-Zero; automated tests and production build pass. **Not verified in a browser** (neither by Code-Zero nor yet by the developer). No backend files were changed.
+
+Delivered (`client/src/`):
+- **Foundation:**
+  - `react-router` added for routing.
+  - `lib/api.js` is the single API helper:
+    - relative `/api` URLs with same-origin credentials, JSON bodies on mutations, 204 support
+    - structured `ApiError` (status, code, message, field errors) and network-error handling
+    - cancellation through `AbortController`
+  - An expired session (`401 UNAUTHENTICATED` on a protected call) is handled separately from a failed login.
+  - Nothing is stored in `localStorage` or `sessionStorage`: the session lives only in the httpOnly cookie.
+- **Session safeguards (`lib/session.js`, `auth/AuthContext.jsx`):**
+  - Login, logout, expiry and switching accounts all start a new "session epoch".
+  - In-flight requests are aborted, and any late response from the old epoch is discarded.
+  - Every page is remounted, so no private data from the previous session survives.
+- **Auth:**
+  - Registration, login and logout.
+  - The session is restored with `GET /api/auth/me`; protected and guest-only routes.
+  - Backend field errors are shown next to the fields.
+  - A notice explains that institutional identity is not verified.
+- **Explore rides:**
+  - 7-day browse by default.
+  - Search by origin, destination, IST date/time and flexibility (30/60/120/240 minutes, default 60). Predefined locations plus "Other" with a custom name.
+  - Search state is kept in the URL; a clear-search action.
+  - Join is offered only where the backend data allows it.
+- **Offer a ride:**
+  - Client validation mirroring the backend.
+  - IST `datetime-local` is converted to ISO with `+05:30`.
+  - Arrival preview, and warnings about contact details in public text.
+  - The backend's warnings are shown on the new ride's page.
+- **Ride details:**
+  - **Private block:**
+    - Shown only when `privateAccess` is true, the ride id matches and `accessUntil` has not passed.
+    - Hidden by a timer at `accessUntil`, and discarded immediately on withdrawal.
+  - **Refresh:** the ride is re-fetched when the window regains focus or visibility (2 s cooldown, no polling).
+  - **Join** requires the exact coordination acknowledgement.
+  - **Withdraw:**
+    - Requires a reason of 1–300 characters.
+    - Warns about late withdrawal, organizer handover and final-member cancellation.
+  - **Error handling:**
+    - Handles `RIDE_FULL`, `RIDE_UNAVAILABLE`, `RIDE_DEPARTED`, `RIDE_CANCELLED`, `SCHEDULE_CONFLICT` and similar errors.
+    - Refreshes the ride after a conflict.
+  - **Labels:** departed rides are labelled "Departed", never "completed".
+- **My Rides:**
+  - Upcoming and Past tabs, with organizer and participant labels.
+  - Explains that rides the student withdrew from, and cancelled rides, are not part of P0 history.
+  - Cards contain public fields only.
+- **Profile:** read-only email; edit display name and contact, or remove the contact. The header updates immediately.
+- **Forms:**
+  - Inputs are kept after recoverable errors.
+  - A submit guard prevents duplicate mutations.
+- **Times:** all times are shown in IST, independent of the device timezone.
+- **Design:** light neutral background, deep teal primary colour, CSS design tokens, responsive navigation. Loading, empty, error and success states throughout; no fake data.
+
+Verification (run by Code-Zero):
+- `npm --prefix client test`: **62 passed, 0 failed** (16 suites). Covered:
+  - IST conversion and formatting
+  - API errors, 204 responses, network failures, aborts and stale-epoch responses
+  - session expiry and the submit guard
+  - form validation (registration, profile, search, offer a ride, withdrawal reason)
+  - join eligibility
+  - private-data gating and expiry
+- `npm --prefix client run build`: Vite production build succeeded.
+- `npm --prefix server test`: **385 passed, 0 failed, 0 skipped** (71 suites). The backend is unchanged.
+
+Known limitations:
+- No browser verification has been done yet.
+- React components are not covered by automated tests. Only the pure logic in `src/lib/` is tested, with Node's built-in runner.
+- `useLocations` caches the location list for the lifetime of the page.
+
 ## Pending
-- **Milestone 6 — Frontend ride flows:** auth pages, ride search and creation, ride details, my rides, IST display, responsive layout.
+- **Developer verification of Milestone 6:** manual two-browser check of the full ride workflow.
 - **Milestone 7 — Submission readiness:** end-to-end checks, documentation and final review.
