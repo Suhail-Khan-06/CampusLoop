@@ -1,10 +1,12 @@
-import { BrowserRouter, Navigate, Route, Routes } from "react-router";
+import { BrowserRouter, Route, Routes } from "react-router";
 import { AuthProvider } from "./auth/AuthContext.jsx";
 import { GuestOnly, RequireAuth } from "./auth/RequireAuth.jsx";
 import { AuthLayout, Layout } from "./components/Layout.jsx";
 import LoginPage from "./pages/LoginPage.jsx";
 import RegisterPage from "./pages/RegisterPage.jsx";
 import ProfilePage from "./pages/ProfilePage.jsx";
+import ExplorePage from "./pages/ExplorePage.jsx";
+import OfferRidePage from "./pages/OfferRidePage.jsx";
 import NotFoundPage from "./pages/NotFoundPage.jsx";
 
 export default function App() {
@@ -20,7 +22,8 @@ export default function App() {
                     </Route>
                     <Route element={<RequireAuth />}>
                         <Route element={<Layout />}>
-                            <Route index element={<Navigate to="/profile" replace />} />
+                            <Route index element={<ExplorePage />} />
+                            <Route path="/offer" element={<OfferRidePage />} />
                             <Route path="/profile" element={<ProfilePage />} />
                             <Route path="*" element={<NotFoundPage />} />
                         </Route>
