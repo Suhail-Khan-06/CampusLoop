@@ -5,11 +5,21 @@ import { apiRequest } from "./api.js";
 
 const json = (method, body) => ({ method, body: body ?? {} });
 
+// Registration proofs and one-time codes only ever travel in POST bodies,
+// never in a URL, so they cannot end up in history, logs or Referer headers.
 export const auth = {
     // 401 here just means "not signed in", not "your session expired".
     me: (signal) => apiRequest("/api/auth/me", { signal, skipSessionExpiry: true }),
-    login: (credentials) => apiRequest("/api/auth/login", { ...json("POST", credentials), skipSessionExpiry: true }),
+    options: (signal) => apiRequest("/api/auth/options", { signal, skipSessionExpiry: true }),
+    requestRegisterCode: (email) =>
+        apiRequest("/api/auth/register/request-code", { ...json("POST", { email }), skipSessionExpiry: true }),
+    verifyRegisterCode: (email, code) =>
+        apiRequest("/api/auth/register/verify-code", { ...json("POST", { email, code }), skipSessionExpiry: true }),
+    /** account: { email, registrationProof, displayName, password, contact? } */
     register: (account) => apiRequest("/api/auth/register", { ...json("POST", account), skipSessionExpiry: true }),
+    login: (credentials) => apiRequest("/api/auth/login", { ...json("POST", credentials), skipSessionExpiry: true }),
+    // Exists only on a local demo server; elsewhere it is a 404.
+    demoLogin: (accountId) => apiRequest("/api/auth/demo-login", { ...json("POST", { accountId }), skipSessionExpiry: true }),
     logout: () => apiRequest("/api/auth/logout", { ...json("POST", {}), skipSessionExpiry: true })
 };
 
